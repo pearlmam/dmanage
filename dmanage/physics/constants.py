@@ -32,4 +32,4 @@ hbar = h/2/pi                   # Planck constant [J*s]
 NA = 6.0220e23                  # Avagadro number [molecules/mole]
 R = k*NA                        # Gas constant [J/kg/mol]
 a0 = 4*pi*eps0*hbar**2/qe**2/me # Bohr radius [m]
-
+A0 = 4*pi*me*k*k*qe/h**3        # Richardson-Dushman constant [A/m^2/K^2]

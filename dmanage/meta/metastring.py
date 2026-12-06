@@ -39,9 +39,7 @@ def smartString(val,numDecimals=3):
     
     return string
 
-
-
-def compose(dataStruct, equiv='-', sep='_', order=False, format=None, numDecimals=3):
+def compose(dataStruct, equiv='-', sep='_', order=False, fmt=None, numDecimals=3):
     if len(dataStruct) < 1:
         return ''
 
@@ -55,41 +53,44 @@ def compose(dataStruct, equiv='-', sep='_', order=False, format=None, numDecimal
         elif obj_type == 'Series':
             dataStruct = dataStruct.to_dict()
 
-    ## ensure lengths of format and dataStruct are equal and coerce them
-    if not isinstance(format, (list, tuple)):
-        format = [format] * len(dataStruct)
-    lenDiff = len(dataStruct) - len(format)
-    if lenDiff > 0:
-        format = format + [None] * lenDiff
-    elif lenDiff < 0:
-        format = format[:lenDiff]
-    outString = ''
+    def _format_val(value, f):
+        if isinstance(value, str):
+            return value
+        if f is not None:
+            return f % value
+        if isinstance(value, numbers.Integral) and not isinstance(value, bool):
+            return str(int(value))
+        return smartString(value, numDecimals)
+
+    is_seq_fmt = isinstance(fmt, (list, tuple))
+    parts = []
 
     if isinstance(dataStruct, dict):
-        if order:
-            keys = natsort.natsorted(list(dataStruct.keys()))
-        else:
-            keys = list(dataStruct.keys())
-        for key, f in zip(keys, format):
-            value = dataStruct[key]
-            if not isinstance(value, str):
-                if f is not None:
-                    value = f % value
-                elif isinstance(value, numbers.Integral) and not isinstance(value, bool):
-                    value = str(int(value))
-                else:
-                    value = smartString(value, numDecimals)
-            outString = outString + key + equiv + value + sep
+        keys = natsort.natsorted(list(dataStruct.keys())) if order else list(dataStruct.keys())
+        for i, key in enumerate(keys):
+            if isinstance(fmt, dict):
+                f = fmt.get(key)
+            elif is_seq_fmt:
+                f = fmt[i] if i < len(fmt) else None
+            else:
+                f = fmt
+
+            val_str = _format_val(dataStruct[key], f)
+            parts.append(f"{key}{equiv}{val_str}")
 
     elif isinstance(dataStruct, list):
-        if order:
-            dataStruct = natsort.natsorted(dataStruct)
+        items = natsort.natsorted(dataStruct) if order else dataStruct
+        for i, item in enumerate(items):
+            if is_seq_fmt:
+                f = fmt[i] if i < len(fmt) else None
+            elif isinstance(fmt, dict):
+                f = None
+            else:
+                f = fmt
 
-        for item in dataStruct:
-            outString = outString + str(item) + sep
+            parts.append(_format_val(item, f))
 
-    outString = (outString[::-1].replace(sep[::-1], '', 1))[::-1]  # remove last occurrence of sep
-    return outString
+    return sep.join(parts)
 
 
 # ??? this function also needs to also read all metadata with checkVars undefined
@@ -235,5 +236,5 @@ if __name__ == "__main__":
 
     a = {'var0':12e-3,'var1':12e-6}
     
-    b = compose(a,format='%.6f')
+    b = compose(a,fmt='%.6f')
     print(b)

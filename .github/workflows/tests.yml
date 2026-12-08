@@ -77,7 +77,7 @@ jobs:
 
   retry-capacity-failures:
     needs: test
-    if: always() && contains(needs.*.result, 'failure') && github.run_attempt < 3
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && github.run_attempt < 3
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -88,18 +88,24 @@ jobs:
         run: |
           JOBS_JSON=$(gh api repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs)
 
-          TOTAL_FAILED=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure")] | length')
-          UNACQUIRED=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure" and (.runner_id == 0 or .runner_id == null))] | length')
+          # Count jobs that failed during execution (a runner was assigned)
+          REAL_FAILURES=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure" and (.runner_id != 0 and .runner_id != null))] | length')
 
-          echo "Total failed jobs: $TOTAL_FAILED | Unacquired runner timeouts: $UNACQUIRED"
+          # Count jobs that died before getting a runner (queue timeout or internal server error)
+          UNACQUIRED=$(echo "$JOBS_JSON" | jq '[.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "startup_failure") and (.runner_id == 0 or .runner_id == null))] | length')
 
-          if [ "$TOTAL_FAILED" -gt "0" ] && [ "$TOTAL_FAILED" -eq "$UNACQUIRED" ]; then
-            echo "All failures were runner capacity timeouts. Rerunning failed jobs (Attempt ${{ github.run_attempt }} of 3)..."
+          echo "Real test failures: $REAL_FAILURES | Unacquired runner errors: $UNACQUIRED"
+
+          if [ "$REAL_FAILURES" -eq "0" ] && [ "$UNACQUIRED" -gt "0" ]; then
+            echo "All errors were unacquired runner timeouts/server errors. Rerunning failed jobs (Attempt ${{ github.run_attempt }} of 3)..."
             gh run rerun ${{ github.run_id }} --failed
-          else
+          elif [ "$REAL_FAILURES" -gt "0" ]; then
             echo "At least one job failed during execution (real test failure). Canceling retry."
             exit 1
+          else
+            echo "Job was manually cancelled or no retryable failures found."
           fi
+
 
           
           

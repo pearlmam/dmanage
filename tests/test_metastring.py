@@ -90,7 +90,7 @@ def test_compose_list():
 def test_compose_dict_formatting():
     data = {"val1": 12.34567, "val2": 100}
     # Formats val1 with %.2f, lets val2 fall through to smartString
-    result = ms.compose(data, format=["%.2f", None])
+    result = ms.compose(data, fmt=["%.2f", None])
     assert "val1-12.35" in result
 
 

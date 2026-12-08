@@ -9,17 +9,40 @@ on:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10 
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.11", "3.14"]
-        start-method: ["fork", "spawn"]
-        exclude:
-          # Windows does not support the fork start method
+        include:
+          # Ubuntu: 4 parallel jobs (cheap, fast, high capacity)
+          - os: ubuntu-latest
+            python-version: "3.11"
+            start-methods: "fork"
+          - os: ubuntu-latest
+            python-version: "3.11"
+            start-methods: "spawn"
+          - os: ubuntu-latest
+            python-version: "3.14"
+            start-methods: "fork"
+          - os: ubuntu-latest
+            python-version: "3.14"
+            start-methods: "spawn"
+
+          # Windows: 2 parallel jobs (spawn only, Windows does not support the fork start method)
           - os: windows-latest
-            start-method: "fork"
+            python-version: "3.11"
+            start-methods: "spawn"
+          - os: windows-latest
+            python-version: "3.14"
+            start-methods: "spawn"
+
+          # macOS: 2 jobs instead of 4 (runs fork & spawn sequentially to halve queue contention)
+          - os: macos-latest
+            python-version: "3.11"
+            start-methods: "fork spawn"
+          - os: macos-latest
+            python-version: "3.14"
+            start-methods: "fork spawn"
 
     steps:
       - name: Checkout Code
@@ -37,18 +60,46 @@ jobs:
           pip install -e .[test]
 
       - name: Run Pytest
-        env:
-          PARALLEL_START_METHOD: ${{ matrix.start-method }}
+        shell: bash
         run: |
-          pytest -ra -v --durations=0
-          
+          for method in ${{ matrix.start-methods }}; do
+            echo "=== Running tests with start method: $method ==="
+            PARALLEL_START_METHOD=$method pytest -ra -v --durations=0
+          done
+
       - name: Upload Server Debug Logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: server-logs-${{ matrix.os }}-py${{ matrix.python-version }}-${{ matrix.start-method }}
+          name: server-logs-${{ matrix.os }}-py${{ matrix.python-version }}
           path: server_debug.log
           if-no-files-found: ignore
-          
+
+  retry-capacity-failures:
+    needs: test
+    if: always() && contains(needs.*.result, 'failure') && github.run_attempt < 3
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Check for unacquired runners and rerun failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          JOBS_JSON=$(gh api repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs)
+
+          TOTAL_FAILED=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure")] | length')
+          UNACQUIRED=$(echo "$JOBS_JSON" | jq '[.jobs[] | select(.conclusion == "failure" and (.runner_id == 0 or .runner_id == null))] | length')
+
+          echo "Total failed jobs: $TOTAL_FAILED | Unacquired runner timeouts: $UNACQUIRED"
+
+          if [ "$TOTAL_FAILED" -gt "0" ] && [ "$TOTAL_FAILED" -eq "$UNACQUIRED" ]; then
+            echo "All failures were runner capacity timeouts. Rerunning failed jobs (Attempt ${{ github.run_attempt }} of 3)..."
+            gh run rerun ${{ github.run_id }} --failed
+          else
+            echo "At least one job failed during execution (real test failure). Canceling retry."
+            exit 1
+          fi
+
           
           

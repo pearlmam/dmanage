@@ -6,7 +6,7 @@ Created on Mon May 10 16:14:34 2021
 SweepDir
 @author: marcus
 """
-
+import weakref
 import os
 import inspect
 from dmanage._compat import pd
@@ -274,13 +274,17 @@ class DataGroup():
 class make_wrapper:
     def __init__(self, instance,component_name, method_name,init_args,init_kwargs):
         """
-        Private method which wraps the component method with call to
-        on_component_call() hook. also allows access to the original method
+        For use with DataGroup objects to wrap DataUnit methods with parallel for loop
+        This should never pickle the calling DataGroup objects. The DataGroup or DataGroup Component
+        instance is stored here, but is removed during a call before pickling.
+        If this causes problems, remove the ``self._instance_ref``. The instance ref
+        is stored so instance attributes can be passed to the DataUnit instantiation.
+        
         """
         #### copy func characteristics to wrapper
         func = get_component_method(instance,component_name, method_name)
         functools.update_wrapper(self, func)
-        del self.__wrapped__   # delete actual function to have zero connection to DataGroup. no pickling groups!!!
+        del self.__wrapped__   # delete actual function to remove DataGroup connection. no pickling groups!!!
         
         #### add the correct sig to this method
         # sig = inspect.signature(func)  
@@ -292,7 +296,7 @@ class make_wrapper:
         new_sig = sig.replace(parameters=new_params)
         self.__signature__ = new_sig # allows signature to be called on self and return proper inputs
         
-        
+        self._instance_ref = weakref.ref(instance)
         
         #### setup parameters
         self.init_args = init_args
@@ -303,83 +307,68 @@ class make_wrapper:
         self.method_name = method_name
         self.orKind = getattr(func,'_override',None)
         self.orLevel = getattr(func,'_level',None)
-        self.orArgs = getattr(func,'_kwargs',{})
-        self.orAttrs = {}
-        attrs = self.orArgs.pop("orAttrs",[])
-        for attr in attrs:
-            if hasattr(instance,attr):
-                self.orAttrs[attr] = getattr(instance,attr,None)
         
+        # .copy() prevents .pop() from mutating func._kwargs for future DataGroup instances. NEEDED?
+        self.orArgs = getattr(func, '_kwargs', {}).copy()
+        self.orAttrsList = self.orArgs.pop('orAttrs', [])
+        self.orAttrs = {}
+        
+    def _refresh_orAttrs(self):
+        """Fetch current Group attributes at call-time in the main process."""
+        instance = self._instance_ref() if self._instance_ref else None
+        if instance is None:
+            return
+        self.orAttrs = {
+            attr: getattr(instance, attr)
+            for attr in self.orAttrsList
+            if hasattr(instance, attr)
+        }
     
-    # @functools.wraps(self.func)
     def _on_method_call(self,dataUnit, *args, **kwargs):
         """iteration method: loads DU and returns result of the component method
-        NOTE: when called from a multiprocess.Pool and MyDataGroup Class is 
-            created in another module, the super() function raises an exception
-               "TypeError: super(type, obj): obj (instance of MySweepDir) is not an 
-               instance or subtype of type (DataGroup)."
-            isinstance() does not recognize that self is an instance of DataGroup...
-            That's why the super uses its self.__class__.__bases__[0].
-            I think I solved this with the improved make_data_group method?
-            TO DO: Maybe I need to chain the inheritance better... ie not use the makeDataGroup()
         
-        Do NOT want to pass self to this, just base class (DataUnit)
         """
-
         bound = self.originalSig.bind(*args, **kwargs)
-        du = self.base(dataUnit,*self.init_args,**self.init_kwargs) 
-        # DD = super(self.__class__.__bases__[0],self).load(os.path.join(self.baseDir,sweepDir),iLevel='DU') 
-        # DD = self.load(os.path.join(self.baseDir,dataUnit),iLevel='DU') 
-        #print('loading DataUnit Method: %s.%s'%(self.component_name, self.method_name))
+        du = self.base(dataUnit, *self.init_args, **self.init_kwargs)
         du.set_orAttrs(self.orAttrs)
-        du_func = get_component_method(du,self.component_name, self.method_name)
+        du_func = get_component_method(du, self.component_name, self.method_name)
 
         if 'plot' in self.orKind.lower():
-            pid = os.getpid()
-            # print(pid)
-            bound.arguments['fig'] = pid
-            # kwargs['fig'] = pid
-        
-        # elif orKind != 'default':
-        #     varOverrideMethod = getattr(component,overrideKind)
-        #     varValue = varOverrideMethod()
-        #     kwargs[overrideKind] = varValue
-        
-        # result = du_func( *args, **kwargs )
+            bound.arguments['fig'] = os.getpid()
+
         if du_func is not None:
-            result = du_func( *bound.args, **bound.kwargs )
-        else:
-            result = None
-        
-        return result
+            return du_func(*bound.args, **bound.kwargs)
+        return None
     
-    def __call__(self,  *args, **kwargs):
-        """parallel iterater method: loads all DDs and returns list of component method results"""
-        if 'ncPass' in kwargs:
-            ncPass = kwargs.pop('ncPass')
-        else:
-            ncPass = False
-            
-        #### deal with override kinds before
-        if 'plot' in self.orKind.lower():  
+    def __call__(self, *args, **kwargs):
+        # 1. Snapshot live Group attributes while _instance_ref is still attached
+        self._refresh_orAttrs()
+
+        ncPass = kwargs.pop('ncPass', False)
+
+        if 'plot' in self.orKind.lower():
             backend = mpl.get_backend()
             mpl.use('agg')
-            
-        ## binding to self, which has original signature plus the dataunit, see self.__signature__
-        method = parallelize_iterator_method(self._on_method_call, ncPass=ncPass, bind_func=self)
-        
-        results = method(self.dataUnits, *args, **kwargs)
-        #### deal with override kinds after
+
+        # 2. Temporarily detach _instance_ref so update_wrapper/pickle never see it
+        ref = self.__dict__.pop('_instance_ref', None)
+        try:
+            method = parallelize_iterator_method(
+                self._on_method_call, ncPass=ncPass, bind_func=self
+            )
+            results = method(self.dataUnits, *args, **kwargs)
+        finally:
+            if ref is not None:
+                self._instance_ref = ref
+            if 'plot' in self.orKind.lower():
+                mpl.use(backend)
+
         if self.orKind == 'DataFrame':
-            results = pd.concat(results,**self.orArgs)
+            results = pd.concat(results, **self.orArgs)
         elif self.orKind == 'dict':
             results = combine.combine_dicts(results)
-        if 'plot' in self.orKind.lower():  
-            mpl.use(backend)
+
         return results
-    
-    
-    
     
 ###########################
 ##     Helper funcs

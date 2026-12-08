@@ -80,6 +80,7 @@ class MyDataUnit(DataUnit):
         super().__init__(dataPath)
         self.Comp = Component1() 
         self.resDir = './data/'
+        self.toOverride = "Unit"
     def is_valid(self):
         return '.test' in self.dataPath
     
@@ -178,6 +179,14 @@ class MyDataUnit(DataUnit):
     def _private_method(self):
         return 'Private Method'
     
+    @override(orAttrs=["toOverride"])
+    def pass_orAttrs(self):
+       return getattr(self,"toOverride","FAIL")
+   
+    @override()
+    def do_not_pass_orAttrs(self):
+       return getattr(self,"toOverride","FAIL")
+    
     def add_component(self):
         self.AddedComp = Component3()
 
@@ -186,6 +195,7 @@ class MyDataGroup(DataGroup):
     unitType='testDir'
     def __init__(self,baseDir,**kwargs):
         super().__init__(baseDir,**kwargs)
+        self.toOverride = "Group"
     
     def is_valid(self):
         return 'dir-' in self.dataPath

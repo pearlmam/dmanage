@@ -86,6 +86,10 @@ class DataUnit():
       
     # def is_valid(self,folder):
     #     raise Exception("DataUnit must define 'is_valid()' method to check the validity of the data unit")
+    
+    def set_orAttrs(self,orAttrs):
+        for key,value in orAttrs.items():
+            setattr(self,key,value)
         
     @staticmethod
     def inheritance_level():

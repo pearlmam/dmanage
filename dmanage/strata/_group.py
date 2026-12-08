@@ -108,7 +108,8 @@ class DataGroup():
         # open one data directory to load any relevant DataUnit info
         super().__init__( os.path.join(baseDir, self.dataUnits[0]),*args,**kwargs)
         #self.baseDir = os.path.join(baseDir,'')   # overwrite baseDir again,
-        
+        self.init_args = args
+        self.init_kwargs = kwargs
         self._wrap_methods()
  
         #executionTime = time.time()-startTime
@@ -158,7 +159,7 @@ class DataGroup():
             if not hasattr(method, "_override"):
                 continue  # skip arrays without '_override' attribute
             # if method._override == 'default': # ??? Apply the correct wrapper
-            wrapped = make_wrapper(self,comp_name or "self", method_name)
+            wrapped = make_wrapper(self,comp_name or "self", method_name,self.init_args,self.init_kwargs)
             
             # types.MethodType() includes self in the method call, or something like that
             setattr(target, method_name, wrapped)
@@ -271,7 +272,7 @@ class DataGroup():
 ######################
 
 class make_wrapper:
-    def __init__(self, instance,component_name, method_name):
+    def __init__(self, instance,component_name, method_name,init_args,init_kwargs):
         """
         Private method which wraps the component method with call to
         on_component_call() hook. also allows access to the original method
@@ -294,13 +295,21 @@ class make_wrapper:
         
         
         #### setup parameters
+        self.init_args = init_args
+        self.init_kwargs = init_kwargs
         self.dataUnits = [os.path.join(instance.baseDir,dataUnit) for dataUnit in instance.dataUnits]
         self.base = getattr(instance, 'child_type', None) # get_base(instance,iLevel='du')
         self.component_name = component_name
         self.method_name = method_name
         self.orKind = getattr(func,'_override',None)
         self.orLevel = getattr(func,'_level',None)
-        self.orArgs = getattr(func,'_kwArgs',None)
+        self.orArgs = getattr(func,'_kwargs',{})
+        self.orAttrs = {}
+        attrs = self.orArgs.pop("orAttrs",[])
+        for attr in attrs:
+            if hasattr(instance,attr):
+                self.orAttrs[attr] = getattr(instance,attr,None)
+        
     
     # @functools.wraps(self.func)
     def _on_method_call(self,dataUnit, *args, **kwargs):
@@ -318,10 +327,11 @@ class make_wrapper:
         """
 
         bound = self.originalSig.bind(*args, **kwargs)
-        du = self.base(dataUnit) 
+        du = self.base(dataUnit,*self.init_args,**self.init_kwargs) 
         # DD = super(self.__class__.__bases__[0],self).load(os.path.join(self.baseDir,sweepDir),iLevel='DU') 
         # DD = self.load(os.path.join(self.baseDir,dataUnit),iLevel='DU') 
         #print('loading DataUnit Method: %s.%s'%(self.component_name, self.method_name))
+        du.set_orAttrs(self.orAttrs)
         du_func = get_component_method(du,self.component_name, self.method_name)
 
         if 'plot' in self.orKind.lower():
@@ -329,7 +339,7 @@ class make_wrapper:
             # print(pid)
             bound.arguments['fig'] = pid
             # kwargs['fig'] = pid
-    
+        
         # elif orKind != 'default':
         #     varOverrideMethod = getattr(component,overrideKind)
         #     varValue = varOverrideMethod()

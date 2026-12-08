@@ -16,7 +16,7 @@ if not hasattr(sys, "_panel_server_registry"):
     sys._panel_server_registry = {}
 
 # Import your class and helper function here
-from dmanage.explore import HvPlotExplorer,launch_server
+from dmanage.explore import HvDataPointExplorer,launch_server
 
 @pytest.fixture(autouse=True)
 def prevent_browser_open():
@@ -41,7 +41,7 @@ def sample_df():
 # ==============================================================================
 
 def test_explorer_logic_and_binning(sample_df):
-    explorer = HvPlotExplorer(df=sample_df)
+    explorer = HvDataPointExplorer(df=sample_df)
     
     explorer.cat_col = "x_num"
     explorer.n_bins = 2
@@ -52,7 +52,7 @@ def test_explorer_logic_and_binning(sample_df):
 
 
 def test_panel_legend_panel(sample_df):
-    explorer = HvPlotExplorer(df=sample_df)
+    explorer = HvDataPointExplorer(df=sample_df)
     explorer.color_by = ["cat_group"]
     explorer.marker_by = ["cat_subgroup"]
 
@@ -76,7 +76,7 @@ def test_panel_legend_panel(sample_df):
 # ==============================================================================
 
 def test_panel_server_manual_stop(sample_df):
-    explorer = HvPlotExplorer(df=sample_df)
+    explorer = HvDataPointExplorer(df=sample_df)
     server = launch_server(explorer, port=5007)
     
     # 1. Verify thread is running and server responds to HTTP requests
@@ -100,7 +100,7 @@ def test_panel_server_manual_stop(sample_df):
 
 
 def test_panel_server_garbage_collection_del(sample_df):
-    explorer = HvPlotExplorer(df=sample_df)
+    explorer = HvDataPointExplorer(df=sample_df)
     server = launch_server(explorer, port=5008)
     
     thread_ref = server.thread
@@ -117,7 +117,7 @@ def test_panel_server_garbage_collection_del(sample_df):
 
 
 def test_panel_server_context_manager(sample_df):
-    explorer = HvPlotExplorer(df=sample_df)
+    explorer = HvDataPointExplorer(df=sample_df)
     
     with launch_server(explorer, port=5009) as server:
         assert server.thread.is_alive()
@@ -130,7 +130,7 @@ def test_panel_server_context_manager(sample_df):
 
 
 def test_panel_server_port_reclaim(sample_df):
-    explorer = HvPlotExplorer(df=sample_df)
+    explorer = HvDataPointExplorer(df=sample_df)
 
     # Start first instance on 5010
     server_1 = launch_server(explorer, port=5010)

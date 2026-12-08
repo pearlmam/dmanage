@@ -19,7 +19,7 @@ warnings.filterwarnings("ignore", category=BokehUserWarning)
 warnings.filterwarnings("ignore", message=".*reference already known.*")
 
 
-__all__ = ["HvDataPointExplorer","HvColumnExplorer","HvPlotExplorer2",]
+__all__ = ["HvDataPointExplorer","HvColumnExplorer","HvPlotExplorer",]
 
 hv.extension('bokeh')
 
@@ -711,7 +711,7 @@ class HvDataPointExplorer(param.Parameterized):
 # =============================================================================
 # NATIVE HVPLOT EXPLORER WRAPPER
 # =============================================================================
-class HvPlotExplorer2:
+class HvPlotExplorer:
     """Wrapper managing native `df.hvplot.explorer()` layout."""
 
     def __init__(self, df: pd.DataFrame, **explorer_kwargs):

@@ -6,6 +6,7 @@ import functools
 import numpy as np
 from dmanage.utils.objinfo import is_iterable
 import sys
+import bdb
 import atexit
 
 ##### Setup backend for Pool, checks config for which backend
@@ -22,6 +23,25 @@ except ImportError:
     multiprocess = None
     HAS_MULTIPROCESS = False
 
+def _is_debugging():
+    """Returns True if running under any major Python debugger (Spyder, VS Code, PyCharm, pdb, ipdb)."""
+    # 1. Classic trace-based debuggers (Spyder, pdb, ipdb, debugpy/pydevd on Python <= 3.11)
+    if sys.gettrace() is not None:
+        return True
+
+    # 2. Python 3.12+ sys.monitoring debuggers (newer VS Code debugpy, PyCharm pydevd, Python 3.14+ pdb)
+    if hasattr(sys, 'monitoring'):
+        if sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID) is not None:
+            return True
+
+    # 3. Active Bdb/Pdb/SpyderPdb instance on the call stack (e.g., paused at breakpoint())
+    frame = sys._getframe()
+    while frame is not None:
+        if isinstance(frame.f_locals.get('self'), bdb.Bdb):
+            return True
+        frame = frame.f_back
+
+    return False
 
 def Pool(*args, **kwargs):
     backend_key = getattr(dmanage.config, "PARALLEL_BACKEND", "multiprocessing")
@@ -180,16 +200,20 @@ if WRAPPER_TYPE == 'class':
             
         def __call__(self, *args, **kwargs):
             acquired_lock = False
-        
-            if not self.ncPass and 'nc' in kwargs:
-                nc = kwargs.pop('nc')
-            elif self.ncPass and 'nc' in kwargs:
+
+            if 'nc' in kwargs:
+                nc = kwargs['nc'] if self.ncPass else kwargs.pop('nc')
+            else:
+                nc = 1
+            if nc != 1 and _is_debugging():
+                print(f"Debugging detected, overriding in method '{self.func.__name__}': nc=1! continuing ...")
+                kwargs.pop('nc', None)  # Ensure child calls don't receive the old nc either
+                nc = 1
+            elif self.ncPass and nc != 1:
                 # Create pool and lock it for child functions to use
-                pool = ReusablePool.get_pool(kwargs["nc"])
+                pool = ReusablePool.get_pool(nc)
                 ReusablePool.lock()
                 acquired_lock = True
-                nc = 1
-            else:
                 nc = 1
         
             # Bind arguments & parameters

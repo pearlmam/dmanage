@@ -6,6 +6,7 @@ Created on Mon May 10 16:14:34 2021
 SweepDir
 @author: marcus
 """
+import time
 import weakref
 import os
 import inspect
@@ -13,9 +14,9 @@ from dmanage._compat import pd
 import natsort
 import functools
 import matplotlib as mpl
-
+import sys
 from pathlib import Path
-
+from contextlib import nullcontext
 import dmanage.utils.objinfo as objinfo
 import dmanage.utils.combine as combine
 from dmanage.parallel import parallelize_iterator_method, parallelize_looped_method
@@ -324,20 +325,23 @@ class make_wrapper:
             if hasattr(instance, attr)
         }
     
-    def _on_method_call(self,dataUnit, *args, **kwargs):
-        """iteration method: loads DU and returns result of the component method
-        
-        """
+    def _on_method_call(self, dataUnit, *args, **kwargs):
+        """iteration method: loads DU and returns result of the component method"""
         bound = self.originalSig.bind(*args, **kwargs)
         du = self.base(dataUnit, *self.init_args, **self.init_kwargs)
         du.set_orAttrs(self.component_name, self.orAttrs)
         du_func = get_component_method(du, self.component_name, self.method_name)
 
-        if 'plot' in self.orKind.lower():
+        is_plot = self.orKind and 'plot' in self.orKind.lower()
+
+        if is_plot:
             bound.arguments['fig'] = os.getpid()
 
         if du_func is not None:
-            return du_func(*bound.args, **bound.kwargs)
+            res = du_func(*bound.args, **bound.kwargs)
+            if is_plot:
+                time.sleep(0.05)  # Yields GIL/thread so Spyder can catch Ctrl+C
+            return res
         return None
     
     def __call__(self, *args, **kwargs):

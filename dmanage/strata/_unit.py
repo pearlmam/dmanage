@@ -87,9 +87,15 @@ class DataUnit():
     # def is_valid(self,folder):
     #     raise Exception("DataUnit must define 'is_valid()' method to check the validity of the data unit")
     
-    def set_orAttrs(self,orAttrs):
+    def set_orAttrs(self,component_name,orAttrs):
+        if component_name == 'self':
+            # the "component" is actually self
+            component = self
+        else: 
+            #The method is within a component
+            component = getattr(self,component_name,None)
         for key,value in orAttrs.items():
-            setattr(self,key,value)
+            setattr(component,key,value)
         
     @staticmethod
     def inheritance_level():

@@ -45,6 +45,7 @@ class Component1():
     def __init__(self):
         self.attr = 'Component1 attribute'
         self.Comp = Component2()
+        self.toOverride = "Unit Component1"
     
     def func(self):
         return 'Component1 Func'
@@ -59,6 +60,14 @@ class Component1():
         #print("nc=%d"%nc)
         func = parallelize_iterator_method(iteration_method)
         return func(arg0,nc=nc)
+    
+    @override(orAttrs=["toOverride"])
+    def pass_orAttrs(self):
+       return getattr(self,"toOverride","FAIL")
+   
+    @override()
+    def do_not_pass_orAttrs(self):
+       return getattr(self,"toOverride","FAIL")
 
 class Parent():
     """To test inherited arrays"""
@@ -196,6 +205,7 @@ class MyDataGroup(DataGroup):
     def __init__(self,baseDir,**kwargs):
         super().__init__(baseDir,**kwargs)
         self.toOverride = "Group"
+        self.Comp.toOverride = "Group Component1"
     
     def is_valid(self):
         return 'dir-' in self.dataPath

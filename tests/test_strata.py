@@ -71,9 +71,12 @@ class TestAll:
             assert DG.Comp.Comp.func_override() == [DU.Comp.Comp.func_override()] * testN
 
         assert DG.Comp.Comp.func() == DU.Comp.Comp.func()
+        
         assert DG.pass_orAttrs() != [DU.pass_orAttrs()] * testN
         assert DG.do_not_pass_orAttrs() == [DU.do_not_pass_orAttrs()] * testN
-
+        
+        assert DG.Comp.pass_orAttrs() != [DU.Comp.pass_orAttrs()] * testN
+        assert DG.Comp.do_not_pass_orAttrs() == [DU.Comp.do_not_pass_orAttrs()] * testN
     
     def test_superGroup(self):
         SG = MySuperGroup(superPath, testN=testN)

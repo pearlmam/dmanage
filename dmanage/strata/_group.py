@@ -330,7 +330,7 @@ class make_wrapper:
         """
         bound = self.originalSig.bind(*args, **kwargs)
         du = self.base(dataUnit, *self.init_args, **self.init_kwargs)
-        du.set_orAttrs(self.orAttrs)
+        du.set_orAttrs(self.component_name, self.orAttrs)
         du_func = get_component_method(du, self.component_name, self.method_name)
 
         if 'plot' in self.orKind.lower():

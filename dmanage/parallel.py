@@ -145,6 +145,12 @@ def split_integer2(a, n):
     k, m = divmod(a, n)
     return [ ( (i+1)*k+min(i+1, m)) - (i*k+min(i, m)) for i in range(n) ]
 
+def split_sequence(seq, n):
+    k, m = divmod(len(seq), n)
+    return [seq[i * k + min(i, m):(i + 1) * k + min(i + 1, m)] for i in range(n)]
+
+DEBUG_PROTECT = True
+
 if WRAPPER_TYPE == 'class':
     ##########################
     #    More pickleable
@@ -205,8 +211,8 @@ if WRAPPER_TYPE == 'class':
                 nc = kwargs['nc'] if self.ncPass else kwargs.pop('nc')
             else:
                 nc = 1
-            if nc != 1 and _is_debugging():
-                print(f"Debugging detected, overriding in method '{self.func.__name__}': nc=1! continuing ...")
+            if nc != 1 and _is_debugging() and DEBUG_PROTECT:
+                print(f"Debugging detected, overriding 'nc' in method '{self.func.__name__}': nc=1, continuing ...")
                 kwargs.pop('nc', None)  # Ensure child calls don't receive the old nc either
                 nc = 1
             elif self.ncPass and nc != 1:
@@ -230,10 +236,12 @@ if WRAPPER_TYPE == 'class':
         
             try:
                 if nc > 1:
-                    if type(steps) is range: 
+                    if type(steps) is range:
                         stepss = list(split_range(steps, nc))
-                    else:
+                    elif isinstance(steps, np.ndarray):
                         stepss = np.array_split(steps, nc)
+                    else:
+                        stepss = split_sequence(steps, nc)
                         
                     variables = [(s,) + bound.args[1:] + tuple(bound.kwargs.values()) for s in stepss]
         

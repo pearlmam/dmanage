@@ -112,7 +112,7 @@ class DataGroup():
         self.init_args = args
         self.init_kwargs = kwargs
         self._wrap_methods()
- 
+        self._unit_state = {}   # to store unit states for subsequent calls
         #executionTime = time.time()-startTime
         #print('Done in %0.3f Seconds'%executionTime)
 
@@ -140,7 +140,7 @@ class DataGroup():
 
         """
         return 'DG'
-
+    
     def _wrap_methods(self):
         """Scan all attributes and wrap arrays of component objects and self arrays"""
         for attr_name, attr_value in vars(self).items():
@@ -165,6 +165,15 @@ class DataGroup():
             # types.MethodType() includes self in the method call, or something like that
             setattr(target, method_name, wrapped)
     
+    def clear_unit_state(self, attrs=None):
+        """Free cached DataUnit attributes (all, or specific attribute names)."""
+        if attrs is None:
+            self._unit_state.clear()
+            return
+        for state in self._unit_state.values():
+            for attr in attrs:
+                state.pop(attr, None)
+                
     def get_DataUnit(self,dataUnit=0,args=(),kwargs={}):
         base = getattr(self, 'child_type', None)
         if isinstance(dataUnit,int):
@@ -273,7 +282,7 @@ class DataGroup():
 ######################
 
 class make_wrapper:
-    def __init__(self, instance,component_name, method_name,init_args,init_kwargs):
+    def __init__(self, instance,component_name,method_name,init_args,init_kwargs):
         """
         For use with DataGroup objects to wrap DataUnit methods with parallel for loop
         This should never pickle the calling DataGroup objects. The DataGroup or DataGroup Component
@@ -314,6 +323,25 @@ class make_wrapper:
         self.orAttrsList = self.orArgs.pop('orAttrs', [])
         self.orAttrs = {}
         
+        # unit attributes to store for subsequent calls
+        self.saveAttrs = self.orArgs.pop('saveAttrs', None)   # None, '*', or ['attr1', ...]
+        self.loadAttrs = self.orArgs.pop('loadAttrs', True)   # True/False
+    
+    def _extract_state(self, du):
+        """Extract requested attributes from the DataUnit to send back to DataGroup."""
+        if not self.saveAttrs:
+            return None
+        if self.saveAttrs == '*':
+            return {
+                k: v for k, v in vars(du).items()
+                if not k.startswith('_')
+            }
+        return {
+            attr: getattr(du, attr)
+            for attr in self.saveAttrs
+            if hasattr(du, attr)
+        }    
+    
     def _refresh_orAttrs(self):
         """Fetch current Group attributes at call-time in the main process."""
         instance = self._instance_ref() if self._instance_ref else None
@@ -327,46 +355,84 @@ class make_wrapper:
     
     def _on_method_call(self, dataUnit, *args, **kwargs):
         """iteration method: loads DU and returns result of the component method"""
+        
+        # Unpack per-unit cached unit state if passed as a tuple
+        if isinstance(dataUnit, tuple):
+            dataUnit, cached_attrs = dataUnit
+        else:
+            cached_attrs = None
+        
         bound = self.originalSig.bind(*args, **kwargs)
         du = self.base(dataUnit, *self.init_args, **self.init_kwargs)
+        
+        # Restore previous DataUnit state
+        if cached_attrs:
+            du.set_orAttrs("self",cached_attrs)
+        
+        # override with group attributes
         du.set_orAttrs(self.component_name, self.orAttrs)
+        
         du_func = get_component_method(du, self.component_name, self.method_name)
-
+        
+        # Pre-call hooks
         is_plot = self.orKind and 'plot' in self.orKind.lower()
 
         if is_plot:
             bound.arguments['fig'] = os.getpid()
+        
+        # method call
+        result = du_func(*bound.args, **bound.kwargs) if du_func is not None else None
+        
+        # Post-call hooks
+        if is_plot:
+            time.sleep(0.05)  # Yields GIL/thread so Spyder can catch Ctrl+C
+            
+        # Return extracted state alongside the result if saving is enabled
+        if self.saveAttrs:
+            return result, self._extract_state(du)
+        return result
 
-        if du_func is not None:
-            res = du_func(*bound.args, **bound.kwargs)
-            if is_plot:
-                time.sleep(0.05)  # Yields GIL/thread so Spyder can catch Ctrl+C
-            return res
-        return None
     
     def __call__(self, *args, **kwargs):
         # 1. Snapshot live Group attributes while _instance_ref is still attached
         self._refresh_orAttrs()
-
         ncPass = kwargs.pop('ncPass', False)
-
+        
+        # load unit state
+        instance = self._instance_ref() if self._instance_ref else None
+        unit_state_store = instance._unit_state if instance is not None else {}
+        
+        if self.loadAttrs and unit_state_store:
+            items = [(du_path, unit_state_store.get(du_path)) for du_path in self.dataUnits]
+        else:
+            items = self.dataUnits
+        
         if 'plot' in self.orKind.lower():
             backend = mpl.get_backend()
             mpl.use('agg')
 
-        # 2. Temporarily detach _instance_ref so update_wrapper/pickle never see it
+        # Temporarily detach _instance_ref so update_wrapper/pickle never see it
         ref = self.__dict__.pop('_instance_ref', None)
         try:
             method = parallelize_iterator_method(
                 self._on_method_call, ncPass=ncPass, bind_func=self
             )
-            results = method(self.dataUnits, *args, **kwargs)
+            raw_results = method(items, *args, **kwargs)
         finally:
             if ref is not None:
                 self._instance_ref = ref
             if 'plot' in self.orKind.lower():
                 mpl.use(backend)
-
+        
+        if self.saveAttrs:
+            results = []
+            for du_path, (res, new_state) in zip(self.dataUnits, raw_results):
+                results.append(res)
+                if new_state:
+                    unit_state_store.setdefault(du_path, {}).update(new_state)
+        else:
+            results = raw_results
+            
         if self.orKind == 'DataFrame':
             results = pd.concat(results, **self.orArgs)
         elif self.orKind == 'dict':

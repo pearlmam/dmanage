@@ -87,7 +87,7 @@ class DataUnit():
     # def is_valid(self,folder):
     #     raise Exception("DataUnit must define 'is_valid()' method to check the validity of the data unit")
     
-    def set_orAttrs(self,component_name,orAttrs):
+    def set_orAttrs(self,component_name="self",orAttrs={}):
         if component_name == 'self':
             # the "component" is actually self
             component = self

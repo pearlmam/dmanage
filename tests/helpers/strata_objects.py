@@ -90,6 +90,9 @@ class MyDataUnit(DataUnit):
         self.Comp = Component1() 
         self.resDir = './data/'
         self.toOverride = "Unit"
+        self.persistent_var = 0
+        self.volatile_var = 0
+        
     def is_valid(self):
         return '.test' in self.dataPath
     
@@ -196,9 +199,15 @@ class MyDataUnit(DataUnit):
     def do_not_pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
     
+    @override(saveAttrs=["persistent_var"])
+    def pass_unit_state(self,):
+        self.persistent_var = self.persistent_var + 1
+        self.volatile_var = self.volatile_var + 1
+        return self.persistent_var,self.volatile_var
+    
     def add_component(self):
         self.AddedComp = Component3()
-
+        
 DataGroup = make_data_group(MyDataUnit)
 class MyDataGroup(DataGroup):
     unitType='testDir'

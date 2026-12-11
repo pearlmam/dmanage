@@ -72,12 +72,23 @@ class TestAll:
 
         assert DG.Comp.Comp.func() == DU.Comp.Comp.func()
         
+        # pass override attributes
         assert DG.pass_orAttrs() != [DU.pass_orAttrs()] * testN
         assert DG.do_not_pass_orAttrs() == [DU.do_not_pass_orAttrs()] * testN
         
         assert DG.Comp.pass_orAttrs() != [DU.Comp.pass_orAttrs()] * testN
         assert DG.Comp.do_not_pass_orAttrs() == [DU.Comp.do_not_pass_orAttrs()] * testN
-    
+        
+        # pass unit state attributes to subsequent calls
+        per_var0 = DU.persistent_var
+        vol_var0 = DU.volatile_var
+        per_var1,vol_var1 = DU.pass_unit_state()
+        per_var2,vol_var2 = DU.pass_unit_state()
+        assert (per_var0 != per_var1) and (per_var1 != per_var2)
+        assert (vol_var0 != vol_var1) and (vol_var1 != vol_var2)
+        assert DG.pass_unit_state() == [(per_var1,vol_var1)] * testN
+        assert DG.pass_unit_state() == [(per_var2,vol_var1)] * testN
+        
     def test_superGroup(self):
         SG = MySuperGroup(superPath, testN=testN)
         DG = MyDataGroup(groupPath, testN=testN)

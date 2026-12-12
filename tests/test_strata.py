@@ -89,6 +89,8 @@ class TestAll:
         assert DG.pass_unit_state() == [(per_var1,vol_var1)] * testN
         assert DG.pass_unit_state() == [(per_var2,vol_var1)] * testN
         
+        
+        
     def test_superGroup(self):
         SG = MySuperGroup(superPath, testN=testN)
         DG = MyDataGroup(groupPath, testN=testN)
@@ -108,4 +110,12 @@ if __name__ == "__main__":
     # DU = MyDataUnit(unitPath)
     # DU.plot2(tagVars='file')
     # DG = MyDataGroup(groupPath, testN=testN)
-    # DG.plot2(tagVars='file', nc=MAX_NC)
+    # # print(DG.check_mro_super())
+    # print("1. MRO:", [c.__name__ for c in type(DG).__mro__])
+    # print("2. Wrapper dict:", list(type(DG).__mro__[2].__dict__.keys()))  # adjust index to *GroupWrapper
+    # print("3. Instance dict:", list(DG.__dict__.keys()))
+    # print("4. Resolved method:", DG.check_mro_super)
+    
+    
+    
+    

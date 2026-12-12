@@ -81,8 +81,8 @@ class Parent():
     def parent_func_override(self):
         return 'Parent Func overriden'
 
-DataUnit = make_data_unit(Parent)
-class MyDataUnit(DataUnit):
+dataUnit = make_data_unit(Parent)
+class MyDataUnit(dataUnit):
     """Class to share and proxy"""
     unitType='testFile'
     def __init__(self,dataPath='file-00.test'):
@@ -194,7 +194,11 @@ class MyDataUnit(DataUnit):
     @override(orAttrs=["toOverride"])
     def pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
-   
+    
+    @override()
+    def check_mro_super(self,):
+        return "Unit"
+    
     @override()
     def do_not_pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
@@ -208,8 +212,8 @@ class MyDataUnit(DataUnit):
     def add_component(self):
         self.AddedComp = Component3()
         
-DataGroup = make_data_group(MyDataUnit)
-class MyDataGroup(DataGroup):
+dataGroup = make_data_group(MyDataUnit)
+class MyDataGroup(dataGroup):
     unitType='testDir'
     def __init__(self,baseDir,**kwargs):
         super().__init__(baseDir,**kwargs)
@@ -228,6 +232,11 @@ class MyDataGroup(DataGroup):
         dfList = self.gen_DataFrame()
         # do something with all the data
         return True
+    
+    def check_mro_super(self,):
+        # result = super().check_mro_super() # super() deosnt work
+        result = self._wrapped_check_mro_super()
+        return result
     
 class UnitSection1(MyDataUnit):
     @override()

@@ -121,7 +121,7 @@ DataDir = make_data_group(DataFile)
 class DataDirectory(DataDir):
     # overrides the DataUnit method with one that can step through the dataUnits
     def parse_filename(self):
-        return parse(self.dataUnits, 'Vin')
+        return metastring.parse(self.dataUnits, 'Vin')
     pass
 
 

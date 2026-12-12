@@ -8,14 +8,16 @@ from dmanage.utils.objinfo import is_iterable
 import sys
 import bdb
 import atexit
+import ast
+import os
+import traceback
+import multiprocessing
 
 ##### Setup backend for Pool, checks config for which backend
 import dmanage.config
-import multiprocessing
-import warnings
 
-import dmanage.config
 
+__all__ = ["ReusablePool", "looperize", "parallelize_looped_method", "parallelize_iterator_method"]
 try:
     import multiprocess
     HAS_MULTIPROCESS = True
@@ -23,56 +25,73 @@ except ImportError:
     multiprocess = None
     HAS_MULTIPROCESS = False
 
-def _is_debugging():
-    """Returns True if running under any major Python debugger (Spyder, VS Code, PyCharm, pdb, ipdb)."""
-    # 1. Classic trace-based debuggers (Spyder, pdb, ipdb, debugpy/pydevd on Python <= 3.11)
-    if sys.gettrace() is not None:
-        return True
 
-    # 2. Python 3.12+ sys.monitoring debuggers (newer VS Code debugpy, PyCharm pydevd, Python 3.14+ pdb)
-    if hasattr(sys, 'monitoring'):
-        if sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID) is not None:
-            return True
-
-    # 3. Active Bdb/Pdb/SpyderPdb instance on the call stack (e.g., paused at breakpoint())
-    frame = sys._getframe()
-    while frame is not None:
-        if isinstance(frame.f_locals.get('self'), bdb.Bdb):
-            return True
-        frame = frame.f_back
-
-    return False
-
-def Pool(*args, **kwargs):
+def _resolve_backend_and_method(warn_missing=False):
     backend_key = getattr(dmanage.config, "PARALLEL_BACKEND", "multiprocessing")
     start_method = getattr(dmanage.config, "PARALLEL_START_METHOD", "fork")
 
     # Handle missing multiprocess package fallback
     if backend_key in ("dill", "multiprocess") and not HAS_MULTIPROCESS:
-        warnings.warn(
-            f"Parallel backend '{backend_key}' requested, but the 'multiprocess' package "
-            "is not installed. Falling back to standard 'multiprocessing'.",
-            RuntimeWarning
-        )
+        if warn_missing:
+            warnings.warn(
+                f"Parallel backend '{backend_key}' requested, but the 'multiprocess' package "
+                "is not installed. Falling back to standard 'multiprocessing'.",
+                RuntimeWarning
+            )
         backend_key = "multiprocessing"
 
     # Select backend module
     backend_mod = multiprocess if backend_key in ("dill", "multiprocess") else multiprocessing
 
-    # Resolve Pool constructor using the configured start method
+    # Resolve effective start method
     if start_method:
         try:
-            pool_cls = backend_mod.get_context(start_method).Pool
+            ctx = backend_mod.get_context(start_method)
+            effective_method = ctx.get_start_method()
         except ValueError:
             # Handles unsupported start methods (e.g. 'fork' on Windows)
-            pool_cls = backend_mod.Pool
+            effective_method = backend_mod.get_start_method()
     else:
+        effective_method = backend_mod.get_start_method()
+
+    return backend_key, backend_mod, effective_method
+
+
+def Pool(*args, **kwargs):
+    backend_key, backend_mod, effective_method = _resolve_backend_and_method(warn_missing=True)
+
+    # Resolve Pool constructor using the configured start method
+    try:
+        pool_cls = backend_mod.get_context(effective_method).Pool
+    except ValueError:
+        # Handles unsupported start methods (e.g. 'fork' on Windows)
         pool_cls = backend_mod.Pool
 
     return pool_cls(*args, **kwargs)
 
 
-__all__ = ["ReusablePool", "looperize", "parallelize_looped_method", "parallelize_iterator_method"]
+def _is_guarded_by_main(filepath, lineno):
+    """Return True if `lineno` in `filepath` sits inside an `if __name__ == '__main__':` block."""
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            tree = ast.parse(f.read(), filename=filepath)
+    except Exception:
+        return True  # Don't block if file cannot be parsed (e.g., interactive/stdin)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If):
+            test = node.test
+            if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq):
+                sides = [test.left, *test.comparators]
+                has_name = any(isinstance(s, ast.Name) and s.id == "__name__" for s in sides)
+                has_main = any(isinstance(s, ast.Constant) and s.value == "__main__" for s in sides)
+                if has_name and has_main:
+                    start = node.lineno
+                    end = getattr(node, "end_lineno", start)
+                    if start <= lineno <= end:
+                        return True
+    return False
+
 
 class ReusablePool:
     """
@@ -86,16 +105,47 @@ class ReusablePool:
     _instance = None
     _nc = None
     _backend = None
+    _start_method = None
     _lock_count = 0
 
     @classmethod
     def get_pool(cls, nc):
-        current_backend = getattr(dmanage.config, "PARALLEL_BACKEND", "multiprocessing")
+        current_backend, backend_mod, effective_method = _resolve_backend_and_method(warn_missing=False)
+        
+        # worker guard: blocks workers from spawning workers
+        if backend_mod.current_process().name != "MainProcess":
+            raise RuntimeError(
+                "dmanage does not allow nested process pools (creating a Pool from inside a child worker). "
+                "If this was unintentional, wrap your main script execution in `if __name__ == '__main__':` "
+                "(or pass `ncPass=True` if calling a parallelized method from within another parallelized method)."
+            )
         
         # Works for both multiprocessing and multiprocess without extra imports
         is_alive = cls._instance is not None and getattr(cls._instance, '_state', None) == 'RUN'
     
-        if not is_alive or cls._nc != nc or cls._backend != current_backend:
+        if (
+            not is_alive
+            or cls._nc != nc
+            or cls._backend != current_backend
+            or cls._start_method != effective_method
+        ):
+            # Parent guard: block before Pool() spawns workers if caller is unguarded top-level code
+            if nc > 1 and effective_method != "fork":
+                main_mod = sys.modules.get("__main__")
+                main_file = getattr(main_mod, "__file__", None)
+                if main_file:
+                    main_abs = os.path.abspath(main_file)
+                    for frame in traceback.extract_stack():
+                        if os.path.abspath(frame.filename) == main_abs and frame.name == "<module>":
+                            if not _is_guarded_by_main(main_abs, frame.lineno):
+                                raise RuntimeError(
+                                    f"Cannot safely start {nc} workers using '{effective_method}' from top-level code in "
+                                    f"'{os.path.basename(main_file)}'. Wrap your entry-point execution in an "
+                                    f"`if __name__ == '__main__':` guard, or set "
+                                    f"`dmanage.config.PARALLEL_START_METHOD = \"fork\"` if supported on your OS "
+                                    f"(supported on Linux and macOS, not Windows)."
+                                )
+
             if cls._instance is not None:
                 try:
                     cls._instance.close()
@@ -103,9 +153,21 @@ class ReusablePool:
                 except Exception:
                     pass
             
-            cls._instance = Pool(processes=nc)
+            try:
+                cls._instance = Pool(processes=nc)
+            except RuntimeError as e:
+                if "bootstrapping phase" in str(e):
+                    raise RuntimeError(
+                        f"Cannot start multiprocessing pool using '{effective_method}' without an "
+                        "`if __name__ == '__main__':` guard in your entry-point script, or set "
+                        "`dmanage.config.PARALLEL_START_METHOD = \"fork\"` if supported on your OS "
+                        "(supported on Linux and macOS, not Windows)."
+                    ) from None
+                raise
+
             cls._nc = nc
             cls._backend = current_backend
+            cls._start_method = effective_method
     
         return cls._instance
 
@@ -120,6 +182,7 @@ class ReusablePool:
             cls._instance = None
             cls._nc = None
             cls._backend = None
+            cls._start_method = None
 
     @classmethod
     def lock(cls):
@@ -150,6 +213,29 @@ def split_sequence(seq, n):
     return [seq[i * k + min(i, m):(i + 1) * k + min(i + 1, m)] for i in range(n)]
 
 DEBUG_PROTECT = True
+def _is_debugging():
+    """Returns True if running under any major Python debugger (Spyder, VS Code, PyCharm, pdb, ipdb)."""
+    # 1. Classic trace-based debuggers (Spyder, pdb, ipdb, debugpy/pydevd on Python <= 3.11)
+    if sys.gettrace() is not None:
+        return True
+
+    # 2. Python 3.12+ sys.monitoring debuggers (newer VS Code debugpy, PyCharm pydevd, Python 3.14+ pdb)
+    if hasattr(sys, 'monitoring'):
+        if sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID) is not None:
+            return True
+
+    # 3. Active Bdb/Pdb/SpyderPdb instance on the call stack (e.g., paused at breakpoint())
+    frame = sys._getframe()
+    while frame is not None:
+        if isinstance(frame.f_locals.get('self'), bdb.Bdb):
+            return True
+        frame = frame.f_back
+
+    return False
+
+
+
+
 
 if WRAPPER_TYPE == 'class':
     ##########################

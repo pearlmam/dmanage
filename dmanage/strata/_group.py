@@ -152,18 +152,29 @@ class DataGroup():
             self._wrap_target_methods(attr_value, comp_name=attr_name)
         self._wrap_target_methods(self, comp_name=None)
         
-    def _wrap_target_methods(self,target,comp_name=None):
-        # Wrap all public arrays of the component
+    def _wrap_target_methods(self, target, comp_name=None):
+        base_cls = self.child_type if comp_name is None else getattr(target, "child_type", None)
+    
         for method_name, method in inspect.getmembers(target, predicate=inspect.isroutine):
-            # if method_name.startswith("_"):
-            #     continue  # skip private arrays?
             if not hasattr(method, "_override"):
-                continue  # skip arrays without '_override' attribute
-            # if method._override == 'default': # ??? Apply the correct wrapper
-            wrapped = make_wrapper(self,comp_name or "self", method_name,self.init_args,self.init_kwargs)
-            
-            # types.MethodType() includes self in the method call, or something like that
-            setattr(target, method_name, wrapped)
+                continue  # skip methods without '_override' attribute
+    
+            wrapped = make_wrapper(
+                self,
+                comp_name or "self",
+                method_name,
+                self.init_args,
+                self.init_kwargs,
+            )
+    
+            is_overridden = _has_subclass_override(
+                target,
+                base_cls,
+                method_name,
+                ignore_classes=(DataGroup,),
+            )
+            attr_name = f"_wrapped_{method_name}" if is_overridden else method_name
+            setattr(target, attr_name, wrapped)
     
     def clear_unit_state(self, attrs=None):
         """Free cached DataUnit attributes (all, or specific attribute names)."""
@@ -462,8 +473,6 @@ def get_base(instance,iLevel='du'):
         # level = base.inheritance_level()
     return base
 
-
-
 def get_component_method(obj,component_name, method_name):
     if component_name == 'self':
         # the "component" is actually self
@@ -477,9 +486,6 @@ def get_component_method(obj,component_name, method_name):
         func=None
     return func
 
-
-        
-
 def get_parent_attr(obj, method_name):
     # Skip the first element [1:] so we don't grab the runtime class itself
     for cls in type(obj).__mro__[1:]:
@@ -490,4 +496,13 @@ def get_parent_attr(obj, method_name):
             return method
     return None
     
-
+def _has_subclass_override(target, base_cls, method_name, ignore_classes=()):
+    """Return True if any class above base_cls in target's MRO defines method_name."""
+    if base_cls is None:
+        return False
+    for cls in type(target).__mro__:
+        if cls is base_cls:
+            return False
+        if cls not in ignore_classes and method_name in cls.__dict__:
+            return True
+    return False

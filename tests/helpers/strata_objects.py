@@ -6,7 +6,7 @@ import os
 import time
 from dmanage.ops.dfmethods import plot
 from dmanage.parallel import parallelize_iterator_method
-from dmanage.strata import make_data_unit, make_data_group, override, plot_override, helpers
+from dmanage.strata import make_data_unit, make_data_group, groupwrap, plot_override, helpers
 from dmanage.meta import metastring
 
 from pathlib import Path
@@ -31,12 +31,12 @@ class Component2():
     """To test component of component"""
     def __init__(self):
         self.attr = 'Component2 attribute'
-    
+        
     def func(self):
         return 'Component2 Func'
     
     # @Pyro5.api.expose
-    @override()
+    @groupwrap()
     def func_override(self):
         return 'Component2 Func overriden'
 
@@ -51,21 +51,21 @@ class Component1():
         return 'Component1 Func'
     
     # @Pyro5.api.expose
-    @override()
+    @groupwrap()
     def func_override(self):
         return 'Component1 Func overriden'
     
-    @override()
+    @groupwrap()
     def parallel_method(self,arg0,nc=1):
         #print("nc=%d"%nc)
         func = parallelize_iterator_method(iteration_method)
         return func(arg0,nc=nc)
     
-    @override(orAttrs=["toOverride"])
+    @groupwrap(orAttrs=["toOverride"])
     def pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
    
-    @override()
+    @groupwrap()
     def do_not_pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
 
@@ -77,7 +77,7 @@ class Parent():
     def parent_func(self):
         return 'Parent Func'
     
-    @override()
+    @groupwrap()
     def parent_func_override(self):
         return 'Parent Func overriden'
 
@@ -96,7 +96,7 @@ class MyDataUnit(dataUnit):
     def is_valid(self):
         return '.test' in self.dataPath
     
-    @override()
+    @groupwrap()
     def parallel_method(self,arg0,nc=1):
         # this method can cause issues rpc, DG calls with ncPass=True 
         #print("nc=%d"%nc)
@@ -104,7 +104,7 @@ class MyDataUnit(dataUnit):
         result = func(arg0,nc=nc)
         return result
     
-    @override('plot')
+    @groupwrap('plot')
     def plot(self,saveloc=None,fig=1):
         if saveloc is None:
             saveloc = './data/'
@@ -116,7 +116,7 @@ class MyDataUnit(dataUnit):
         fig.savefig('%s%s_%s.png'%(saveloc,savename,savetag))
         return fig,ax
     
-    @override('savePlot')  # this enables helper.save_plot use with groups
+    @groupwrap('savePlot')  # this enables helper.save_plot use with groups
     def plot2(self,fig=1,*args,**kwargs):
         DF = self.gen_DataFrame(variant=1,size=100)
         fig,ax = plot.plot1d(DF, fig=fig)
@@ -133,7 +133,7 @@ class MyDataUnit(dataUnit):
         tag = '%03i' % metastring.parse(self.dataUnit, checkVars=tagVars)[tagVars][0]
         return tag
     
-    @override()     
+    @groupwrap()
     def gen_DataFrame(self,variant=0,size=10):
         """To test DataFrame transfer"""
         if variant == 0:
@@ -157,7 +157,7 @@ class MyDataUnit(dataUnit):
             data = pd.DataFrame(data)
         return data
     
-    @override()
+    @groupwrap()
     def gen_Series(self,variant=0,size=10):
         if variant == 0:
             data = pd.Series(np.linspace(0,10,size).tolist(),name='data')
@@ -180,30 +180,30 @@ class MyDataUnit(dataUnit):
         #print(data)
         return data
     
-    @override()
+    @groupwrap()
     def gen_numpy(self,size=10):
         """Numpy should only work with dill and pickle serialization"""
         data = np.linspace(0,10,size)
         # data = {'A':data}
         return data
     
-    @override()
+    @groupwrap()
     def _private_method(self):
         return 'Private Method'
     
-    @override(orAttrs=["toOverride"])
+    @groupwrap(orAttrs=["toOverride"])
     def pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
     
-    @override()
+    @groupwrap()
     def check_mro_super(self,):
         return "Unit"
     
-    @override()
+    @groupwrap()
     def do_not_pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
     
-    @override(saveAttrs=["persistent_var"])
+    @groupwrap(saveAttrs=["persistent_var"])
     def pass_unit_state(self,):
         self.persistent_var = self.persistent_var + 1
         self.volatile_var = self.volatile_var + 1
@@ -239,7 +239,7 @@ class MyDataGroup(dataGroup):
         return result
     
 class UnitSection1(MyDataUnit):
-    @override()
+    @groupwrap()
     def process_df(self):
         df = self.gen_DataFrame(1)
         newIndex = ['row %d'%i for i in range(0,len(df))]
@@ -247,7 +247,7 @@ class UnitSection1(MyDataUnit):
         return df
     
 class UnitSection2(MyDataUnit):
-    @override()
+    @groupwrap()
     def process_series(self):
         series = self.gen_Series(1)
         newIndex = ['row %d'%i for i in range(0,len(series))]

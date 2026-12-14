@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 
 
-from dmanage.strata import make_data_unit, make_data_group,override
+from dmanage.strata import make_data_unit, make_data_group,groupwrap
 from dmanage import metastring
 from dmanage.ops.backends.pandas import plot
 
@@ -73,7 +73,7 @@ class DataFile(DataUnit):
         filename = Path(self.dataUnit).stem
         return filename.split('_')[-1]
     
-    @override()
+    @groupwrap()
     def read_waveform(self):
         df = pd.read_csv(self.dataUnit)
         df = df.set_index('Time')
@@ -87,12 +87,12 @@ class DataFile(DataUnit):
         """
         return metastring.parse(self.dataUnit, 'Vin')
         
-    @override()
+    @groupwrap()
     def get_waveform_rms(self):
         df = self.read_waveform()
         return np.sqrt((df['Voltage']**2).mean())
     
-    @override()
+    @groupwrap()
     def plot_waveform(self,savename,saveloc=None,fig=1):
         """Plots and saves the waveform
         

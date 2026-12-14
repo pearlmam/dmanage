@@ -25,7 +25,7 @@ from dmanage.strata import helpers
 
 __all__ = ["make_data_group", "DataGroup"]
 
-# this option creates DataGroupWrappers just below the newly created DataGroup. Busier mro but possibly more robust.
+# # this option creates DataGroupWrappers just below the newly created DataGroup. Busier mro but possibly more robust.
 # def make_data_group(base):
 #     """Makes a DataGroup object with inheritance, supporting multi-level group nesting 
 #     by binding the immediate child class."""
@@ -46,6 +46,9 @@ def make_data_group(base):
     # Works if base does NOT inherit from DataGroup, OR if DataGroup is placed last
     bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
     return type(f"{base.__name__}DataGroup", bases, {"child_type": base})
+
+
+
 
 class DataGroup():
     """ opens a sweep data directory containing VSim data directories for common analysis I use. 
@@ -150,29 +153,18 @@ class DataGroup():
             self._wrap_target_methods(attr_value, comp_name=attr_name)
         self._wrap_target_methods(self, comp_name=None)
         
-    def _wrap_target_methods(self, target, comp_name=None):
-        base_cls = self.child_type if comp_name is None else getattr(target, "child_type", None)
-    
+    def _wrap_target_methods(self,target,comp_name=None):
+        # Wrap all public arrays of the component
         for method_name, method in inspect.getmembers(target, predicate=inspect.isroutine):
+            # if method_name.startswith("_"):
+            #     continue  # skip private arrays?
             if not hasattr(method, "_override"):
-                continue  # skip methods without '_override' attribute
-    
-            wrapped = make_wrapper(
-                self,
-                comp_name or "self",
-                method_name,
-                self.init_args,
-                self.init_kwargs,
-            )
-    
-            is_overridden = _has_subclass_override(
-                target,
-                base_cls,
-                method_name,
-                ignore_classes=(DataGroup,),
-            )
-            attr_name = f"_wrapped_{method_name}" if is_overridden else method_name
-            setattr(target, attr_name, wrapped)
+                continue  # skip arrays without '_override' attribute
+            # if method._override == 'default': # ??? Apply the correct wrapper
+            wrapped = make_wrapper(self,comp_name or "self", method_name,self.init_args,self.init_kwargs)
+            
+            # types.MethodType() includes self in the method call, or something like that
+            setattr(target, method_name, wrapped)
     
     def clear_unit_state(self, attrs=None):
         """Free cached DataUnit attributes (all, or specific attribute names)."""
@@ -493,14 +485,3 @@ def get_parent_attr(obj, method_name):
         if method and method_name in cls.__dict__:
             return method
     return None
-    
-def _has_subclass_override(target, base_cls, method_name, ignore_classes=()):
-    """Return True if any class above base_cls in target's MRO defines method_name."""
-    if base_cls is None:
-        return False
-    for cls in type(target).__mro__:
-        if cls is base_cls:
-            return False
-        if cls not in ignore_classes and method_name in cls.__dict__:
-            return True
-    return False

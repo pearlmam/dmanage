@@ -122,15 +122,15 @@ if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])
 
     # Optional: Manual plot calls for interactive visual inspection
-    # DU = MyDataUnit(unitPath)
-    # DU.plot2(tagVars='file')
+    DU = MyDataUnit(unitPath)
     DG = MyDataGroup(groupPath, testN=testN)
-    SG = MySuperGroup(superPath, testN=testN)
-    # # print(DG.check_mro_super())
-    print("1. MRO:", [c.__name__ for c in type(SG).__mro__])
-    print("2. Wrapper dict:", list(type(DG).__mro__[2].__dict__.keys()))  # adjust index to *GroupWrapper
-    print("3. Instance dict:", list(DG.__dict__.keys()))
-    print("4. Resolved method:", DG.check_mro_super)
+    # SG = MySuperGroup(superPath, testN=testN)
+    print(DU.check_mro_super())
+    print(DG.check_mro_super())
+    # print("1. MRO:", [c.__name__ for c in type(SG).__mro__])
+    # print("2. Wrapper dict:", list(type(DG).__mro__[2].__dict__.keys()))  # adjust index to *GroupWrapper
+    # print("3. Instance dict:", list(DG.__dict__.keys()))
+    # print("4. Resolved method:", DG.check_mro_super)
     
     
     

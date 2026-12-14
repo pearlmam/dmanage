@@ -247,8 +247,8 @@ class MyDataGroup(dataGroup):
         return True
     
     def check_mro_super(self,):
-        # result = super().check_mro_super() # super() deosnt work
-        result = self._wrapped_check_mro_super()
+        result = super().check_mro_super() # super() deosnt work
+        #  result = self._wrapped_check_mro_super()
         return result
 
 SuperGroup = make_data_group(MyDataGroup)
@@ -285,8 +285,7 @@ class MyNewDataGroup(NewDataGroup):
 
 if __name__ == "__main__":
     
-    SG = MySuperGroup()
-    print("1. MRO:", [c.__name__ for c in type(DG).__mro__])
+    pass
     # print(NDG.process_series(nc=1))
     
     

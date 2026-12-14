@@ -6,7 +6,7 @@ import os
 import time
 from dmanage.ops.dfmethods import plot
 from dmanage.parallel import parallelize_iterator_method
-from dmanage.strata import make_data_unit, make_data_group, groupwrap, plot_override, helpers
+from dmanage.strata import make_data_unit, make_data_group, groupwrap, plot_override, helpers,DataUnit
 from dmanage.meta import metastring
 
 from pathlib import Path
@@ -69,6 +69,18 @@ class Component1():
     def do_not_pass_orAttrs(self):
        return getattr(self,"toOverride","FAIL")
 
+# to test group components
+class ComponentUnit(DataUnit):
+    unitType='testFile'
+    @groupwrap()
+    def func(self):
+        return self.dataUnit
+    
+componentGroup = make_data_group(ComponentUnit)
+class ComponentGroup(componentGroup):
+    unitType='testDir'
+    pass
+
 class Parent():
     """To test inherited arrays"""
     def __init__(self,*args,**kwargs):
@@ -81,13 +93,14 @@ class Parent():
     def parent_func_override(self):
         return 'Parent Func overriden'
 
-dataUnit = make_data_unit(Parent)
-class MyDataUnit(dataUnit):
+# dataUnit = make_data_unit(Parent)
+class MyDataUnit(DataUnit,Parent):
     """Class to share and proxy"""
     unitType='testFile'
     def __init__(self,dataPath='file-00.test'):
         super().__init__(dataPath)
         self.Comp = Component1() 
+        self.CompGroup = ComponentGroup(Path(dataPath)/'subGroup')
         self.resDir = './data/'
         self.toOverride = "Unit"
         self.persistent_var = 0
@@ -237,7 +250,14 @@ class MyDataGroup(dataGroup):
         # result = super().check_mro_super() # super() deosnt work
         result = self._wrapped_check_mro_super()
         return result
-    
+
+SuperGroup = make_data_group(MyDataGroup)
+class MySuperGroup(SuperGroup):
+    unitType='testDir'
+    def __init__(self,baseDir,**kwargs):
+        super().__init__(baseDir,**kwargs)
+
+# to test DataUnit sectioning
 class UnitSection1(MyDataUnit):
     @groupwrap()
     def process_df(self):
@@ -263,27 +283,10 @@ class MyNewDataGroup(NewDataGroup):
     def __init__(self,baseDir,**kwargs):
         super().__init__(baseDir,**kwargs)
 
-SuperGroup = make_data_group(MyDataGroup)
-class MySuperGroup(SuperGroup):
-    unitType='testDir'
-    def __init__(self,baseDir,**kwargs):
-        super().__init__(baseDir,**kwargs)
-
-
-
 if __name__ == "__main__":
-    DU1 = UnitSection1()
-    DU2 = UnitSection2()
-    df = DU1.process_df()
-    series = DU2.process_series()
-    NDU = MyNewDataUnit()
     
-    parallelDUInput = np.linspace(0,100,101)
-    NDU.parallel_method(parallelDUInput,nc=4)
-    
-    NDG = MyNewDataGroup('/base/dir',testN=100)
-    
-    NDG.parallel_method(range(0,10),ncPass=True,nc=4)
+    SG = MySuperGroup()
+    print("1. MRO:", [c.__name__ for c in type(DG).__mro__])
     # print(NDG.process_series(nc=1))
     
     

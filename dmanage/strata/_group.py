@@ -25,29 +25,27 @@ from dmanage.strata import helpers
 
 __all__ = ["make_data_group", "DataGroup"]
 
-def make_data_group(base):
-    """Makes a DataGroup object with inheritance, supporting multi-level group nesting 
-    by binding the immediate child class."""
-    
-    # Store 'base' as 'child_type' on the wrapper class
-    wrapper_cls = type(
-        f"{base.__name__}GroupWrapper", 
-        (DataGroup,), 
-        {"child_type": base}
-    )
-    
-    # Place wrapper first in MRO so it takes precedence over base
-    return type(f"{base.__name__}DataGroup", (wrapper_cls, base), {})
-
+# this option creates DataGroupWrappers just below the newly created DataGroup. Busier mro but possibly more robust.
 # def make_data_group(base):
-#     """Makes a DataGroup object with inheritance
+#     """Makes a DataGroup object with inheritance, supporting multi-level group nesting 
+#     by binding the immediate child class."""
     
-#     Setting the __bases__ attribute is the best way to do this for a number of reasons
-#     1. The object prints to the terminal with fewer wrapped namespaces
-#     2. I think this allows the super() function to work better with multiprocess.Pool class
-#     3. isinstance() works in multiprocess.Pool class
-#     """
-#     return type(f"{base.__name__}DataGroup", (DataGroup, base), {})
+#     # Store 'base' as 'child_type' on the wrapper class
+#     wrapper_cls = type(
+#         f"{base.__name__}GroupWrapper", 
+#         (DataGroup,), 
+#         {"child_type": base}
+#     )
+    
+#     # Place wrapper first in MRO so it takes precedence over base
+#     return type(f"{base.__name__}DataGroup", (wrapper_cls, base), {})
+
+
+# this is cleaner, but might fail with specific super groups
+def make_data_group(base):
+    # Works if base does NOT inherit from DataGroup, OR if DataGroup is placed last
+    bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
+    return type(f"{base.__name__}DataGroup", bases, {"child_type": base})
 
 class DataGroup():
     """ opens a sweep data directory containing VSim data directories for common analysis I use. 

@@ -41,14 +41,22 @@ __all__ = ["make_data_group", "DataGroup"]
 #     return type(f"{base.__name__}DataGroup", (wrapper_cls, base), {})
 
 
-# this is cleaner, but might fail with specific super groups
+# # this is cleaner, but might fail with specific super groups
+# def make_data_group(base):
+#     # Works if base does NOT inherit from DataGroup, OR if DataGroup is placed last
+#     bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
+#     return type(f"{base.__name__}DataGroup", bases, {"child_type": base})
+
+
 def make_data_group(base):
-    # Works if base does NOT inherit from DataGroup, OR if DataGroup is placed last
     bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
-    return type(f"{base.__name__}DataGroup", bases, {"child_type": base})
+    class_attrs = {"child_type": base}
 
+    for method_name, method in inspect.getmembers(base, predicate=inspect.isfunction):
+        if hasattr(method, "_override"):
+            class_attrs[method_name] = _GroupMethodDescriptor(method, method_name)
 
-
+    return type(f"{base.__name__}DataGroup", bases, class_attrs)
 
 class DataGroup():
     """ opens a sweep data directory containing VSim data directories for common analysis I use. 
@@ -151,7 +159,7 @@ class DataGroup():
             if inspect.isclass(attr_value) or objinfo.is_literal(attr_value) or objinfo.is_pandas(attr_value):
                 continue
             self._wrap_target_methods(attr_value, comp_name=attr_name)
-        self._wrap_target_methods(self, comp_name=None)
+        # self._wrap_target_methods(self, comp_name=None)
         
     def _wrap_target_methods(self,target,comp_name=None):
         # Wrap all public arrays of the component
@@ -282,6 +290,29 @@ class DataGroup():
 ##   Wrapper funcs
 ######################
 
+
+class _GroupMethodDescriptor:
+    def __init__(self, unit_func, method_name):
+        self.unit_func = unit_func
+        self.method_name = method_name
+        functools.update_wrapper(self, unit_func)
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return self.unit_func
+
+        cache = instance.__dict__.setdefault("_method_wrappers", {})
+        if self.method_name not in cache:
+            cache[self.method_name] = make_wrapper(
+                instance,
+                "self",
+                self.method_name,
+                getattr(instance, "init_args", ()),
+                getattr(instance, "init_kwargs", {}),
+            )
+        return cache[self.method_name]
+
+
 class make_wrapper:
     def __init__(self, instance,component_name,method_name,init_args,init_kwargs):
         """
@@ -300,6 +331,11 @@ class make_wrapper:
         #### add the correct sig to this method
         # sig = inspect.signature(func)  
         sig = helpers.enable_override(func, instance)
+        # Strip 'self' if func was unbound when inspected
+        params = list(sig.parameters.values())
+        if params and params[0].name == 'self':
+            sig = sig.replace(parameters=params[1:])
+            
         self.originalSig = sig       # original signature used with method call, useful for override kind hook
             
         new_param = inspect.Parameter('dataUnit', inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -475,6 +511,13 @@ def get_component_method(obj,component_name, method_name):
     else:
         func=None
     return func
+
+def get_component_method(instance, component_name, method_name):
+    target = instance if component_name in (None, "self") else getattr(instance, component_name)
+    base_cls = getattr(target, "child_type", None)
+    if base_cls is not None:
+        return getattr(base_cls, method_name, None)
+    return getattr(target, method_name, None)
 
 def get_parent_attr(obj, method_name):
     # Skip the first element [1:] so we don't grab the runtime class itself

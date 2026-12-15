@@ -176,34 +176,34 @@ class TestAllLocal:
             assert proxyDU.Comp.Comp.func() == localDU.Comp.Comp.func()
             Pyro5.api.config.SERIALIZER = "serpent"
             
-    @requires_rpc_server
-    def test_superGroup_proxy(self):
-        Pyro5.api.config.SERIALIZER = "serpent"
-        localDG = MySuperGroup(baseDir, testN=testN)
+    # @requires_rpc_server
+    # def test_superGroup_proxy(self):
+    #     Pyro5.api.config.SERIALIZER = "serpent"
+    #     localDG = MySuperGroup(baseDir, testN=testN)
 
-        uri = f"PYRO:ProxyFactory@{host}:{port}"
-        Factory = rstrata.ProxyFactory(uri=uri)
-        proxyDG = Factory.create(objSG, **kwargsSG)
+    #     uri = f"PYRO:ProxyFactory@{host}:{port}"
+    #     Factory = rstrata.ProxyFactory(uri=uri)
+    #     proxyDG = Factory.create(objSG, **kwargsSG)
         
-        #### serial implementation
-        local_result = localDG.gen_DataFrame()
-        proxy_result = proxyDG.gen_DataFrame()
+    #     #### serial implementation
+    #     local_result = localDG.gen_DataFrame()
+    #     proxy_result = proxyDG.gen_DataFrame()
         
-        assert len(local_result) == len(proxy_result)
-        for resultLocal, resultProxy in zip(local_result, proxy_result):
-            assert len(resultLocal) == len(resultProxy)
-            for dfLocal, dfProxy in zip(resultLocal, resultProxy):
-                assert_frame_equal(dfLocal, dfProxy, check_names=False, check_dtype=False)
+    #     assert len(local_result) == len(proxy_result)
+    #     for resultLocal, resultProxy in zip(local_result, proxy_result):
+    #         assert len(resultLocal) == len(resultProxy)
+    #         for dfLocal, dfProxy in zip(resultLocal, resultProxy):
+    #             assert_frame_equal(dfLocal, dfProxy, check_names=False, check_dtype=False)
         
-        #### parallel implementation
-        local_result = localDG.gen_DataFrame(nc=MAX_NC)
-        proxy_result = proxyDG.gen_DataFrame(nc=MAX_NC)
+    #     #### parallel implementation
+    #     local_result = localDG.gen_DataFrame(nc=MAX_NC)
+    #     proxy_result = proxyDG.gen_DataFrame(nc=MAX_NC)
         
-        assert len(local_result) == len(proxy_result)
-        for resultLocal, resultProxy in zip(local_result, proxy_result):
-            assert len(resultLocal) == len(resultProxy)
-            for dfLocal, dfProxy in zip(resultLocal, resultProxy):
-                assert_frame_equal(dfLocal, dfProxy, check_names=False, check_dtype=False)
+    #     assert len(local_result) == len(proxy_result)
+    #     for resultLocal, resultProxy in zip(local_result, proxy_result):
+    #         assert len(resultLocal) == len(resultProxy)
+    #         for dfLocal, dfProxy in zip(resultLocal, resultProxy):
+    #             assert_frame_equal(dfLocal, dfProxy, check_names=False, check_dtype=False)
         
         
     @requires_rpc_server

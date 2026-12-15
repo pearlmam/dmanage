@@ -142,6 +142,9 @@ class MyDataUnit(DataUnit,Parent):
         fig,ax = plot.plot1d(DF, fig=fig)
         return fig,ax
     
+    def no_groupwrap(self):
+        return "Not Wrapped"
+    
     def gen_tag(self,tagVars='file',format=None):
         tag = '%03i' % metastring.parse(self.dataUnit, checkVars=tagVars)[tagVars][0]
         return tag
@@ -247,9 +250,8 @@ class MyDataGroup(dataGroup):
         return True
     
     def check_mro_super(self,):
-        result = super().check_mro_super() # super() deosnt work
-        #  result = self._wrapped_check_mro_super()
-        return result
+        results = super().check_mro_super() # super() deosnt work
+        return [result + "MODIFIED" for result in results]
 
 SuperGroup = make_data_group(MyDataGroup)
 class MySuperGroup(SuperGroup):

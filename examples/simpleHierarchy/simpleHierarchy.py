@@ -5,10 +5,10 @@ import shutil
 import os
 import matplotlib.pyplot as plt
 from pathlib import Path
+import time
 
-
-from dmanage.strata import make_data_unit, make_data_group,groupwrap
-from dmanage import metastring
+from dmanage.strata import make_data_group,groupwrap, DataUnit
+from dmanage.meta import metastring
 from dmanage.ops.backends.pandas import plot
 
 
@@ -48,24 +48,25 @@ def generate_data(saveloc):
         waveform.to_csv(saveloc+savename,index=False)              # save to a file
     return 
 
-DataUnit = make_data_unit()
 class DataFile(DataUnit):
     """
     This is where the waveform processing arrays live. The waveform is the only
     component of the DataUnit, so this implementation uses no components for simplicity.
-    The @override decorators flag the method for DataGroup method wrapping. These
+    The @groupwrap decorators flag the method for DataGroup method wrapping. These
     arrays will be overriden in the DataGroup class for steping through each dataUnit.
     """
+    unitType = "file"
     def __init__(self,filepath):
         self.dataUnit = filepath
         self.baseDir = os.path.join(os.path.dirname(filepath),'')
         self.resultDir = self.baseDir + 'processed/'
-        
-    def is_valid(self,dataUnit):
+    
+    @classmethod
+    def is_valid(cls,path):
         """returns bool if the file is a valid data file. 
         The '.csv' extension test could be more robust.
         """
-        return ('.csv' in dataUnit)
+        return ('.csv' in path)
     
     def savetag(self):
         """extract the metastring from the filename
@@ -81,8 +82,8 @@ class DataFile(DataUnit):
     
     def parse_filename(self):
         """returns a dict of the 'Vin' and its value pair
-        This utilizes the dmanage.metadata.metastring.parse function
-        no override here because metastring.parse can take a list as an input
+        This utilizes the `dmanage.meta.metastring.parse` function
+        no `groupwrap` here because metastring.parse can take a list as an input
         This function will manually be overridden in the DataDirectory
         """
         return metastring.parse(self.dataUnit, 'Vin')
@@ -92,9 +93,12 @@ class DataFile(DataUnit):
         df = self.read_waveform()
         return np.sqrt((df['Voltage']**2).mean())
     
-    @groupwrap()
+    @groupwrap("plot")  
     def plot_waveform(self,savename,saveloc=None,fig=1):
-        """Plots and saves the waveform
+        """Plots and saves the waveform with metadata attached to filename.
+        The kind="plot" indicates the type of wrap it is; allows parallel plotting.
+        It changes the matplotlib backend to "agg" (headless) and each core 
+        gets it's own figure, allowing consistent, glitch-free parallel plotting.
         
         Parameters
         ----------
@@ -104,14 +108,16 @@ class DataFile(DataUnit):
         saveloc : string, optional
             the location to save the plots. If None is used, the save location will be 
             in self.resultDir. The default is None.
+        fig : int, matplotlib fig
+            specifies which figure to plot in. The groupwrap of kind="plot 
+            requires argument `fig` and it must be used in the plot command to 
+            support parrallel plotting (each core plots in it's own figure).
         """
-        # print(mp.current_process())
-        # pid = os.getpid()
         if saveloc is None:
            saveloc = self.resultDir
         if not os.path.exists(saveloc):
            os.makedirs(saveloc)
-        savetag = self.savetag()
+        savetag = "_" + self.savetag()
         df = self.read_waveform()
         fig,ax = plot.plot1d(df, fig=fig)
         savename = savename + savetag + '.' + plot.Defs.saveType
@@ -119,40 +125,51 @@ class DataFile(DataUnit):
 
 DataDir = make_data_group(DataFile)
 class DataDirectory(DataDir):
-    # overrides the DataUnit method with one that can step through the dataUnits
     def parse_filename(self):
+        """overrides the DataUnit method with one that can step through the dataUnits
+        """
         return metastring.parse(self.dataUnits, 'Vin')
-    pass
+    
+    def plot_waveform(self,savename,saveloc=None,fig=1,**kwargs):
+        """overrides groupwraped `plot_waveform`
+        This override is not required; however it is used to show the use of super().
+        This override provides terminal status output and method execution time.
+        Without the override the function would work identically but without the terminal output.
+        """
+        startTime = time.time()
+        print("Plotting Waveforms...",end='')
+        super().plot_waveform(savename,saveloc,fig,**kwargs)
+        execTime = time.time() - startTime 
+        print(f"Done in {execTime:0.2f} seconds")
 
 
 if __name__ == "__main__":
     # file inputs
-    dataLoc = './test_data/'                # save location
+    dataLoc = './test_data/'           # save location
     dataFile = 'waveform_Vin-1.0.csv'
     generate_data(dataLoc)             # generate data
     
-    # process the data
+    ## process the data
     D = DataFile(dataLoc+dataFile)
-    D.plot_waveform('waveform')       # plot one waveform to test
+    D.plot_waveform(savename="DataFileWaveform")  # plot one waveform to test
     
-    DD = DataDirectory(dataLoc,unitType='files')
+    DD = DataDirectory(dataLoc)
     
     # read the input and output rms voltages
-    Vrms = DD.get_waveform_rms()
-    Vin = DD.parse_filename().to_numpy()
+    Vrms = np.array(DD.get_waveform_rms())
+    Vin = DD.parse_filename().iloc[:,0].to_numpy()
     
-    # plot the sweep result
+    # Plot the sweep result
     fig = plt.figure(1, figsize=(8,3),clear=True)
     ax = fig.subplots(nrows=1,ncols=1)
     ax.plot(Vin,Vrms)
+    ax.grid()
+    ax.set(xlabel=r"$V_{in}~\text{[V]}$",
+           ylabel=r"$V_{rms}~ \text{[V]}$") # Latex format labels
     
     # plot and save all the waveforms
-    DD.plot_waveform('waveform',nc=1)
+    DD.plot_waveform('waveform',fig=2,nc=1)
     
-    # NOTE: using nc>1 utilizes a parallel implementation to save the plots,
-    # sometimes this can cause data corruption if the processes are using the same figure
-    # or the plotting backend is interactive. Set the backend to 'agg' and ensure that
-    # each process uses there own figure for plotting.
     
     
     

@@ -109,17 +109,17 @@ class TestAll:
             assert_frame_equal(resultDG, resultDU, check_names=False, check_dtype=False)
         assert DG.parallel_method(range(0,10),ncPass=True,nc=4) == [DU.parallel_method(range(0,10),nc=4)]* testN
         
-    # def test_superGroup(self):
-    #     SG = MySuperGroup(superPath, testN=testN)
-    #     DG = MyDataGroup(groupPath, testN=testN)
-    #     DU = MyDataUnit(unitPath)
-    #     expected_result = [DG.gen_DataFrame(0)]*testN
-    #     result = SG.gen_DataFrame(0)
-    #     assert len(result) == len(expected_result)
-    #     for resultSG, resultDG in zip(result, expected_result):
-    #         assert len(resultSG) == len(resultDG)
-    #         for dfSG, dfDG in zip(resultSG, resultDG):
-    #             assert_frame_equal(dfSG, dfDG, check_names=False, check_dtype=False)
+    def test_superGroup(self):
+        SG = MySuperGroup(superPath, testN=testN)
+        DG = MyDataGroup(groupPath, testN=testN)
+        DU = MyDataUnit(unitPath)
+        expected_result = [DG.gen_DataFrame(0)]*testN
+        result = SG.gen_DataFrame(0)
+        assert len(result) == len(expected_result)
+        for resultSG, resultDG in zip(result, expected_result):
+            assert len(resultSG) == len(resultDG)
+            for dfSG, dfDG in zip(resultSG, resultDG):
+                assert_frame_equal(dfSG, dfDG, check_names=False, check_dtype=False)
 
 if __name__ == "__main__":
     # Runs the test suite directly with pytest
@@ -128,7 +128,11 @@ if __name__ == "__main__":
     # Optional: Manual plot calls for interactive visual inspection
     # DU = MyDataUnit(unitPath)
     # DG = MyDataGroup(groupPath, testN=testN)
+    # DG.gen_DataFrame(0)
     # SG = MySuperGroup(superPath, testN=testN)
+    # SG.gen_DataFrame(0)
+    # SG.override_wrapped_in_group()
+    # SG.override_unwrapped_in_group()
     # print(DU.check_mro_super())
     # print(DG.check_mro_super())
     # print(DG.no_groupwrap())

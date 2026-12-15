@@ -228,6 +228,14 @@ class MyDataUnit(DataUnit,Parent):
     def add_component(self):
         self.AddedComp = Component3()
         
+    @groupwrap()
+    def override_wrapped_in_group(self):
+        return self.dataUnit
+    
+    @groupwrap()
+    def override_unwrapped_in_group(self):
+        return self.dataUnit
+        
 dataGroup = make_data_group(MyDataUnit)
 class MyDataGroup(dataGroup):
     unitType='testDir'
@@ -250,14 +258,28 @@ class MyDataGroup(dataGroup):
         return True
     
     def check_mro_super(self,):
-        results = super().check_mro_super() # super() deosnt work
+        results = super().check_mro_super() 
         return [result + "MODIFIED" for result in results]
+    
+    @groupwrap()
+    def override_wrapped_in_group(self):
+        results = super().override_wrapped_in_group()
+        # print(f"{self}: {results}")
+        return [result + "/DG" for result in results]
+    
+    def override_unwrapped_in_group(self):
+        results = super().override_unwrapped_in_group()
+        # print(f"{self}: {results}")
+        # return [result + "/DG" for result in results]
+        return [result + "/DG" for result in results]
 
 SuperGroup = make_data_group(MyDataGroup)
 class MySuperGroup(SuperGroup):
     unitType='testDir'
     def __init__(self,baseDir,**kwargs):
         super().__init__(baseDir,**kwargs)
+        
+    
 
 # to test DataUnit sectioning
 class UnitSection1(MyDataUnit):

@@ -25,38 +25,42 @@ from dmanage.strata import helpers
 
 __all__ = ["make_data_group", "DataGroup"]
 
-# # this option creates DataGroupWrappers just below the newly created DataGroup. Busier mro but possibly more robust.
-# def make_data_group(base):
-#     """Makes a DataGroup object with inheritance, supporting multi-level group nesting 
-#     by binding the immediate child class."""
-    
-#     # Store 'base' as 'child_type' on the wrapper class
-#     wrapper_cls = type(
-#         f"{base.__name__}GroupWrapper", 
-#         (DataGroup,), 
-#         {"child_type": base}
-#     )
-    
-#     # Place wrapper first in MRO so it takes precedence over base
-#     return type(f"{base.__name__}DataGroup", (wrapper_cls, base), {})
-
-
-# # this is cleaner, but might fail with specific super groups
-# def make_data_group(base):
-#     # Works if base does NOT inherit from DataGroup, OR if DataGroup is placed last
-#     bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
-#     return type(f"{base.__name__}DataGroup", bases, {"child_type": base})
-
-
+# This  wrap scans and passes groupwrap params up to supergroups
 def make_data_group(base):
     bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
     class_attrs = {"child_type": base}
 
-    for method_name, method in inspect.getmembers(base, predicate=inspect.isfunction):
-        if hasattr(method, "_override"):
-            class_attrs[method_name] = _GroupMethodDescriptor(method, method_name)
+    # Map method_name -> original @groupwrap function across the MRO
+    wrapped_meta = {}
+    for cls in reversed(base.__mro__):
+        if cls is DataGroup or cls is object:
+            continue
+        for name, val in cls.__dict__.items():
+            if hasattr(val, "_override"):
+                wrapped_meta[name] = val
+            elif isinstance(val, _GroupMethodDescriptor):
+                wrapped_meta[name] = val.unit_func
+
+    for method_name, base_func in wrapped_meta.items():
+        target_func = getattr(base, method_name)
+        if not hasattr(target_func, "_override"):
+            target_func._override = getattr(base_func, "_override", None)
+            target_func._level = getattr(base_func, "_level", None)
+            target_func._kwargs = getattr(base_func, "_kwargs", {})
+        class_attrs[method_name] = _GroupMethodDescriptor(target_func, method_name)
 
     return type(f"{base.__name__}DataGroup", bases, class_attrs)
+
+# # This is a simple wrap that does NOT scan and pass groupwrap params up to supergroups
+# def make_data_group(base):
+#     bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
+#     class_attrs = {"child_type": base}
+
+#     for method_name, method in inspect.getmembers(base, predicate=inspect.isfunction):
+#         if hasattr(method, "_override"):
+#             class_attrs[method_name] = _GroupMethodDescriptor(method, method_name)
+
+#     return type(f"{base.__name__}DataGroup", bases, class_attrs)
 
 class DataGroup():
     """ opens a sweep data directory containing VSim data directories for common analysis I use. 
@@ -309,12 +313,13 @@ class _GroupMethodDescriptor:
                 self.method_name,
                 getattr(instance, "init_args", ()),
                 getattr(instance, "init_kwargs", {}),
+                func=self.unit_func,
             )
         return cache[self.method_name]
 
 
 class make_wrapper:
-    def __init__(self, instance,component_name,method_name,init_args,init_kwargs):
+    def __init__(self, instance, component_name, method_name, init_args, init_kwargs, func=None):
         """
         For use with DataGroup objects to wrap DataUnit methods with parallel for loop
         This should never pickle the calling DataGroup objects. The DataGroup or DataGroup Component
@@ -324,7 +329,9 @@ class make_wrapper:
         
         """
         #### copy func characteristics to wrapper
-        func = get_component_method(instance,component_name, method_name)
+        if func is None:
+            func = get_component_method(instance, component_name, method_name)
+
         functools.update_wrapper(self, func)
         del self.__wrapped__   # delete actual function to remove DataGroup connection. no pickling groups!!!
         
@@ -410,7 +417,7 @@ class make_wrapper:
         du.set_orAttrs(self.component_name, self.orAttrs)
         
         du_func = get_component_method(du, self.component_name, self.method_name)
-        
+        # print(du_func)
         # Pre-call hooks
         is_plot = self.orKind and 'plot' in self.orKind.lower()
 
@@ -499,24 +506,21 @@ def get_base(instance,iLevel='du'):
         # level = base.inheritance_level()
     return base
 
-def get_component_method(obj,component_name, method_name):
-    if component_name == 'self':
-        # the "component" is actually self
-        component = obj
-    else: 
-        #The method is within a component
-        component = getattr(obj,component_name,None)
-    if component is not None:
-        func = getattr(component,method_name,None)
-    else:
-        func=None
-    return func
+# def get_component_method(obj,component_name, method_name):
+#     if component_name == 'self':
+#         # the "component" is actually self
+#         component = obj
+#     else: 
+#         #The method is within a component
+#         component = getattr(obj,component_name,None)
+#     if component is not None:
+#         func = getattr(component,method_name,None)
+#     else:
+#         func=None
+#     return func
 
 def get_component_method(instance, component_name, method_name):
     target = instance if component_name in (None, "self") else getattr(instance, component_name)
-    base_cls = getattr(target, "child_type", None)
-    if base_cls is not None:
-        return getattr(base_cls, method_name, None)
     return getattr(target, method_name, None)
 
 def get_parent_attr(obj, method_name):

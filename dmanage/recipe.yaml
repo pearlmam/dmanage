@@ -1,0 +1,54 @@
+schema_version: 1
+
+context:
+  version: "0.0.5"
+
+package:
+  name: dmanage
+  version: ${{ version }}
+
+source:
+  url: https://files.pythonhosted.org/packages/source/d/dmanage/dmanage-${{ version }}.tar.gz
+  sha256: dac207db1ed0397a3ce729951520b0222aa0d1ac1161afd348238387d5844e6b
+
+build:
+  number: 0
+  noarch: python
+  script: ${{ PYTHON }} -m pip install . -vv
+  python:
+    entry_points:
+      - dmanage-factory = dmanage.remote.rpc:main
+
+requirements:
+  host:
+    - python >=3.11
+    - hatchling >=1.26
+    - pip
+  run:
+    - python >=3.11
+    - natsort
+    - numpy
+    - matplotlib-base
+    - tabulate
+
+tests:
+  - python:
+      imports:
+        - dmanage
+      pip_check: true
+  - requirements:
+      run:
+        - pip
+        - python
+    script:
+      - dmanage-factory --help
+
+about:
+  summary: A package for generating, organizing, and processing data.
+  license:
+  license_file: PLEASE_ADD_LICENSE_FILE
+  homepage: https://github.com/pearlmam/dmanage/
+
+extra:
+  recipe-maintainers:
+    - pearlmam

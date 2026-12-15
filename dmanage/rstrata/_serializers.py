@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+from pathlib import Path, PurePath
 from dmanage._compat import pd
 from ._client import ProxyWrap
 
@@ -10,6 +11,19 @@ except ImportError:
     HAS_PICKLE = False
 
 __all__ = []
+
+# --- Path Hooks (converts Path -> str over RPC) ---
+def path_to_dict(path_obj):
+    return {"__class__": "PathStr", "path": str(path_obj)}
+
+
+def dict_to_path_str(classname, d):
+    return str(d["path"])
+
+
+Pyro5.api.register_class_to_dict(PurePath, path_to_dict)
+Pyro5.api.register_class_to_dict(Path, path_to_dict)
+Pyro5.api.register_dict_to_class("PathStr", dict_to_path_str)
 
 # --- URI Hooks ---
 URIHook = type("URIHook", (str,), {})
@@ -53,7 +67,7 @@ def series_to_dict(series):
 def dict_to_series(classname, d):
     serializer = Pyro5.serializers.serializers[Pyro5.api.config.SERIALIZER]
     data = serializer.recreate_classes(d["Series"])
-    return pd.DataFrame.from_dict(d["Series"], orient=orient).iloc[:, 0]
+    return pd.DataFrame.from_dict(data, orient=orient).iloc[:, 0]
 
 
 Pyro5.api.config.SERIALIZER = "serpent"

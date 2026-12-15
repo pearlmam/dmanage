@@ -6,6 +6,7 @@ import Pyro5.api
 from Pyro5.server import is_private_attribute
 from dmanage.utils.objinfo import is_literal, is_pandas, has_immutable_base
 from ._serializers import URIHook
+from pathlib import PurePath
 
 __all__ = ["is_exposable","expose_all","_is_valid_component","get_components",
            "get_attribute_names","Pyroize","pyroize_object"]
@@ -46,14 +47,14 @@ def get_components(obj):
         if _is_valid_component(name, val)
     }
 
-
+supported_attrs = (PurePath)
 def get_attribute_names(obj):
     attrs = []
     for name in dir(obj):
         if name.startswith("__"):
             continue
         value = getattr(obj, name)
-        if is_literal(value):
+        if is_literal(value) or isinstance(value,supported_attrs):
             attrs.append(name)
     return attrs
 

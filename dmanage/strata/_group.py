@@ -70,62 +70,59 @@ class DataGroup():
     
     """
     
-    def __init__(self, baseDir, nc=1,testN=10,*args,**kwargs):
-        """
-        
+    from pathlib import Path
 
+    def __init__(self, baseDir, nc=1, testN=10, *args, **kwargs):
+        """
         Parameters
         ----------
-        baseDir : string 
-            path to the data directory.
+        baseDir : str or Path
+            Path to the data directory.
         nc : int, optional
-            number of cores to search the directories for valid folders. The default is 1.
-
+            Number of cores to search the directories for valid folders. The default is 1.
+        testN : int, optional
+            Number of mock units to generate when unitType is 'testFile' or 'testDir'.
+    
         Raises
         ------
-        Exception
-            DESCRIPTION.
-
-        Returns
-        -------
-        None.
-
+        TypeError
+            If no parent defines a valid 'unitType'.
+        ValueError
+            If 'unitType' is unrecognized or no DataUnits are found in baseDir.
         """
-        # NEEDS STANDARD NAME FOR ATTRIBUTES, not sweepDir, and deal with baseDir for both Unit and Group???
-        # attributes
-        
-        baseDir = os.path.join(baseDir,'')
-        self.baseDir = baseDir
-        self.processedDir = 'processed/'
-        self.resDir = os.path.join(self.baseDir,self.processedDir)
-        self.sweepResDir = os.path.join(self.resDir,'sweep/')
-        self.baseNameDepth=3
-        # sweep data directories
-        #print('Opening %s...'%baseDir, end = ' ')
-        #startTime = time.time()
-        self.ignoreDirs = [self.processedDir]
-        unitType = get_parent_attr(self, 'unitType')
+        self.baseDir = Path(baseDir).resolve()
+        self.processedDir = Path("processed")
+        self.resDir = self.baseDir / self.processedDir
+        self.sweepResDir = self.resDir / "sweep"
+        self.baseNameDepth = 3
+    
+        # Store folder name (or Path) consistently for directory filtering
+        self.ignoreDirs = [self.processedDir.name]
+    
+        unitType = get_parent_attr(self, "unitType")
         if not unitType:
-            raise TypeError("DataGroup must have parent with a attribute 'unitType' defined as either 'file', 'dir', or 'test'")
-        if unitType == 'testFile':
-            self.dataUnits = ['file-%02.d.test'%value for value in range(0,testN)]
-        elif unitType == 'testDir':
-            self.dataUnits = ['dir-%02.d'%value for value in range(0,testN)]
-        elif unitType in ['dir','file']:
-            self.dataUnits = self.get_dunits(baseDir)
+            raise TypeError("DataGroup must have parent with an attribute 'unitType' defined as either 'file', 'dir', or 'test'")
+    
+        if unitType == "testFile":
+            self.dataUnits = [f"file-{value:02d}.test" for value in range(testN)]
+        elif unitType == "testDir":
+            self.dataUnits = [f"dir-{value:02d}" for value in range(testN)]
+        elif unitType in ("dir", "file"):
+            self.dataUnits = self.get_dunits(self.baseDir)
         else:
-            raise Exception('Invalid unitType')
-        
-            
-        if len(self.dataUnits) == 0: raise Exception("There are no Data Units in '%s'" % self.baseDir)
+            raise ValueError(f"Invalid unitType: '{unitType}'")
+    
+        if not self.dataUnits:
+            raise ValueError(f"There are no Data Units in '{self.baseDir}'")
+    
         self.dataUnits = natsort.natsorted(self.dataUnits)
-        # open one data directory to load any relevant DataUnit info
-        super().__init__( os.path.join(baseDir, self.dataUnits[0]),*args,**kwargs)
-        #self.baseDir = os.path.join(baseDir,'')   # overwrite baseDir again,
+    
+        # Open the first data unit to load any relevant DataUnit info
+        super().__init__(self.baseDir / self.dataUnits[0], *args, **kwargs)
         self.init_args = args
         self.init_kwargs = kwargs
         self._wrap_methods()
-        self._unit_state = {}   # to store unit states for subsequent calls
+        self._unit_state = {}
         #executionTime = time.time()-startTime
         #print('Done in %0.3f Seconds'%executionTime)
 
@@ -206,7 +203,7 @@ class DataGroup():
         if hasattr(self,'_pyroDaemon'):
             className = self.__class__.__name__
             uriKey = str(dataUnit)
-            uriKey = uriKey.replace(self.baseDir,'')
+            uriKey = uriKey.replace(str(self.baseDir),'')
             uriKey = f"{className}[uriKey]"  # the human readable key shows which group created this
             uri = self._create_pyro_uri(du, uriKey)
             # proxy = self._create_pyro_proxy(du)

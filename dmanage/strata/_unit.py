@@ -42,47 +42,45 @@ def make_data_unit(base=None,name=None):
 class DataUnit():
     """Inherit from this class to enable dmanage functionality
     """
-    def __init__(self,dataPath,*args,**kwargs):
+    def __init__(self, dataPath, *args, **kwargs):
         """Loads components of the DataUnit (folder or file)
-        This is the base data unit class which consists of components and arrays inherited from a base class. The base class is unique to each simulation, experiment, or application.
-
+        This is the base data unit class which consists of components and arrays inherited from a base class.
+        The base class is unique to each simulation, experiment, or application.
+    
         Parameters
         ----------
-        dataPath : str, required
+        dataPath : str or Path, required
             This is the path to the file or folder
-        
+    
         Returns
         -------
         None.
-
         """
-        if getattr(self, "_has_base",False):
-            super().__init__(dataPath,*args,**kwargs)   # ??? do I want to have to make a component assembler?
-        if not getattr(self,"unitType",None):
-            raise TypeError("Class with base DataUnit MUST have self.unitType defined as either 'file', 'dir', or 'test'")
-        
+        if getattr(self, "_has_base", False):
+            super().__init__(dataPath, *args, **kwargs)
+    
         path = Path(dataPath).resolve()
-        self.processedDir =  "processed"
+    
+        if not getattr(self, "unitType", None):
+            if path.is_dir():
+                self.unitType = "dir"
+            elif path.is_file():
+                self.unitType = "file"
+            elif path.suffix == ".test":
+                self.unitType = "test"
+            else:
+                raise TypeError(
+                    f"Class with base DataUnit MUST define self.unitType ('file', 'dir', or 'test'), "
+                    f"and '{dataPath}' is neither a valid directory nor a file."
+                )
+    
+        self.processedDir = Path("processed")
+    
         if getattr(self, "inheritance_level", lambda: None)() == "DU":
+            # Avoid overriding DataGroup paths when loading DU info
             self.dataUnit = path
             self.baseDir = path if self.unitType == "dir" else path.parent
             self.resDir = self.baseDir / self.processedDir
-        
-        # define attributes
-        self.processedDir = 'processed/'
-        if not self.unitType:
-          self.unitType = (os.path.isdir(dataPath)*'dir' or os.path.isfile(dataPath)*'file'  or
-                         Path(dataPath).suffix =='.test' or 'UNDEFINED')
-        if self.unitType == 'UNDEFINED':
-            raise Exception("Undefined unit: '%s' is neither a directory or a file"%dataPath)
-        if  self.inheritance_level() == 'DU':
-            # this is so the DataGroup paths don't get overridden when loading DU info.
-            self.dataUnit = dataPath
-            if self.unitType == 'dir':
-                self.baseDir = os.path.join(dataPath,'')
-            else:
-                self.baseDir = os.path.join(os.path.dirname(dataPath),'')
-            self.resDir = self.baseDir+'processed/'
       
     # def is_valid(self,folder):
     #     raise Exception("DataUnit must define 'is_valid()' method to check the validity of the data unit")

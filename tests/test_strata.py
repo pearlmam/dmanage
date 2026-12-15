@@ -126,7 +126,7 @@ if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])
 
     # Optional: Manual plot calls for interactive visual inspection
-    # DU = MyDataUnit(unitPath)
+    DU = MyDataUnit(unitPath)
     # DG = MyDataGroup(groupPath, testN=testN)
     # DG.gen_DataFrame(0)
     # SG = MySuperGroup(superPath, testN=testN)

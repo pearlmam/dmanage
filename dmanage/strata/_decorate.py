@@ -2,9 +2,9 @@
 import os
 import functools
 
-__all__ = ["override","plot_override"]
+__all__ = ["groupwrap", "plot_override"]
 
-def override(kind='default',level=None,ncPass=False,**kwargs):
+def groupwrap(kind='default', level=None, ncPass=False, **kwargs):
     """
     
 
@@ -98,7 +98,7 @@ if __name__ == "__main__":
     # def test():
     #     pass
 
-    @override('hi',a=1,b=2)
+    @groupwrap('hi', a=1, b=2)
     def test():
         pass
 

@@ -25,29 +25,42 @@ from dmanage.strata import helpers
 
 __all__ = ["make_data_group", "DataGroup"]
 
+# This  wrap scans and passes groupwrap params up to supergroups
 def make_data_group(base):
-    """Makes a DataGroup object with inheritance, supporting multi-level group nesting 
-    by binding the immediate child class."""
-    
-    # Store 'base' as 'child_type' on the wrapper class
-    wrapper_cls = type(
-        f"{base.__name__}GroupWrapper", 
-        (DataGroup,), 
-        {"child_type": base}
-    )
-    
-    # Place wrapper first in MRO so it takes precedence over base
-    return type(f"{base.__name__}DataGroup", (wrapper_cls, base), {})
+    bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
+    class_attrs = {"child_type": base}
 
+    # Map method_name -> original @groupwrap function across the MRO
+    wrapped_meta = {}
+    for cls in reversed(base.__mro__):
+        if cls is DataGroup or cls is object:
+            continue
+        for name, val in cls.__dict__.items():
+            if hasattr(val, "_override"):
+                wrapped_meta[name] = val
+            elif isinstance(val, _GroupMethodDescriptor):
+                wrapped_meta[name] = val.unit_func
+
+    for method_name, base_func in wrapped_meta.items():
+        target_func = getattr(base, method_name)
+        if not hasattr(target_func, "_override"):
+            target_func._override = getattr(base_func, "_override", None)
+            target_func._level = getattr(base_func, "_level", None)
+            target_func._kwargs = getattr(base_func, "_kwargs", {})
+        class_attrs[method_name] = _GroupMethodDescriptor(target_func, method_name)
+
+    return type(f"{base.__name__}DataGroup", bases, class_attrs)
+
+# # This is a simple wrap that does NOT scan and pass groupwrap params up to supergroups
 # def make_data_group(base):
-#     """Makes a DataGroup object with inheritance
-    
-#     Setting the __bases__ attribute is the best way to do this for a number of reasons
-#     1. The object prints to the terminal with fewer wrapped namespaces
-#     2. I think this allows the super() function to work better with multiprocess.Pool class
-#     3. isinstance() works in multiprocess.Pool class
-#     """
-#     return type(f"{base.__name__}DataGroup", (DataGroup, base), {})
+#     bases = (base, DataGroup) if issubclass(base, DataGroup) else (DataGroup, base)
+#     class_attrs = {"child_type": base}
+
+#     for method_name, method in inspect.getmembers(base, predicate=inspect.isfunction):
+#         if hasattr(method, "_override"):
+#             class_attrs[method_name] = _GroupMethodDescriptor(method, method_name)
+
+#     return type(f"{base.__name__}DataGroup", bases, class_attrs)
 
 class DataGroup():
     """ opens a sweep data directory containing VSim data directories for common analysis I use. 
@@ -57,62 +70,59 @@ class DataGroup():
     
     """
     
-    def __init__(self, baseDir, nc=1,testN=10,*args,**kwargs):
-        """
-        
+    from pathlib import Path
 
+    def __init__(self, baseDir, nc=1, testN=10, *args, **kwargs):
+        """
         Parameters
         ----------
-        baseDir : string 
-            path to the data directory.
+        baseDir : str or Path
+            Path to the data directory.
         nc : int, optional
-            number of cores to search the directories for valid folders. The default is 1.
-
+            Number of cores to search the directories for valid folders. The default is 1.
+        testN : int, optional
+            Number of mock units to generate when unitType is 'testFile' or 'testDir'.
+    
         Raises
         ------
-        Exception
-            DESCRIPTION.
-
-        Returns
-        -------
-        None.
-
+        TypeError
+            If no parent defines a valid 'unitType'.
+        ValueError
+            If 'unitType' is unrecognized or no DataUnits are found in baseDir.
         """
-        # NEEDS STANDARD NAME FOR ATTRIBUTES, not sweepDir, and deal with baseDir for both Unit and Group???
-        # attributes
-        
-        baseDir = os.path.join(baseDir,'')
-        self.baseDir = baseDir
-        self.processedDir = 'processed/'
-        self.resDir = os.path.join(self.baseDir,self.processedDir)
-        self.sweepResDir = os.path.join(self.resDir,'sweep/')
-        self.baseNameDepth=3
-        # sweep data directories
-        #print('Opening %s...'%baseDir, end = ' ')
-        #startTime = time.time()
-        self.ignoreDirs = [self.processedDir]
-        unitType = get_parent_attr(self, 'unitType')
+        self.baseDir = Path(baseDir).resolve()
+        self.processedDir = Path("processed")
+        self.resDir = self.baseDir / self.processedDir
+        self.sweepResDir = self.resDir / "sweep"
+        self.baseNameDepth = 3
+    
+        # Store folder name (or Path) consistently for directory filtering
+        self.ignoreDirs = [self.processedDir.name]
+    
+        unitType = get_parent_attr(self, "unitType")
         if not unitType:
-            raise TypeError("DataGroup must have parent with a attribute 'unitType' defined as either 'file', 'dir', or 'test'")
-        if unitType == 'testFile':
-            self.dataUnits = ['file-%02.d.test'%value for value in range(0,testN)]
-        elif unitType == 'testDir':
-            self.dataUnits = ['dir-%02.d'%value for value in range(0,testN)]
-        elif unitType in ['dir','file']:
-            self.dataUnits = self.get_dunits(baseDir)
+            raise TypeError("DataGroup must have parent with an attribute 'unitType' defined as either 'file', 'dir', or 'test'")
+    
+        if unitType == "testFile":
+            self.dataUnits = [f"file-{value:02d}.test" for value in range(testN)]
+        elif unitType == "testDir":
+            self.dataUnits = [f"dir-{value:02d}" for value in range(testN)]
+        elif unitType in ("dir", "file"):
+            self.dataUnits = self.get_dunits(self.baseDir)
         else:
-            raise Exception('Invalid unitType')
-        
-            
-        if len(self.dataUnits) == 0: raise Exception("There are no Data Units in '%s'" % self.baseDir)
+            raise ValueError(f"Invalid unitType: '{unitType}'")
+    
+        if not self.dataUnits:
+            raise ValueError(f"There are no Data Units in '{self.baseDir}'")
+    
         self.dataUnits = natsort.natsorted(self.dataUnits)
-        # open one data directory to load any relevant DataUnit info
-        super().__init__( os.path.join(baseDir, self.dataUnits[0]),*args,**kwargs)
-        #self.baseDir = os.path.join(baseDir,'')   # overwrite baseDir again,
+    
+        # Open the first data unit to load any relevant DataUnit info
+        super().__init__(self.baseDir / self.dataUnits[0], *args, **kwargs)
         self.init_args = args
         self.init_kwargs = kwargs
         self._wrap_methods()
-        self._unit_state = {}   # to store unit states for subsequent calls
+        self._unit_state = {}
         #executionTime = time.time()-startTime
         #print('Done in %0.3f Seconds'%executionTime)
 
@@ -150,7 +160,7 @@ class DataGroup():
             if inspect.isclass(attr_value) or objinfo.is_literal(attr_value) or objinfo.is_pandas(attr_value):
                 continue
             self._wrap_target_methods(attr_value, comp_name=attr_name)
-        self._wrap_target_methods(self, comp_name=None)
+        # self._wrap_target_methods(self, comp_name=None)
         
     def _wrap_target_methods(self,target,comp_name=None):
         # Wrap all public arrays of the component
@@ -193,7 +203,7 @@ class DataGroup():
         if hasattr(self,'_pyroDaemon'):
             className = self.__class__.__name__
             uriKey = str(dataUnit)
-            uriKey = uriKey.replace(self.baseDir,'')
+            uriKey = uriKey.replace(str(self.baseDir),'')
             uriKey = f"{className}[uriKey]"  # the human readable key shows which group created this
             uri = self._create_pyro_uri(du, uriKey)
             # proxy = self._create_pyro_proxy(du)
@@ -281,8 +291,32 @@ class DataGroup():
 ##   Wrapper funcs
 ######################
 
+
+class _GroupMethodDescriptor:
+    def __init__(self, unit_func, method_name):
+        self.unit_func = unit_func
+        self.method_name = method_name
+        functools.update_wrapper(self, unit_func)
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return self.unit_func
+
+        cache = instance.__dict__.setdefault("_method_wrappers", {})
+        if self.method_name not in cache:
+            cache[self.method_name] = make_wrapper(
+                instance,
+                "self",
+                self.method_name,
+                getattr(instance, "init_args", ()),
+                getattr(instance, "init_kwargs", {}),
+                func=self.unit_func,
+            )
+        return cache[self.method_name]
+
+
 class make_wrapper:
-    def __init__(self, instance,component_name,method_name,init_args,init_kwargs):
+    def __init__(self, instance, component_name, method_name, init_args, init_kwargs, func=None):
         """
         For use with DataGroup objects to wrap DataUnit methods with parallel for loop
         This should never pickle the calling DataGroup objects. The DataGroup or DataGroup Component
@@ -292,13 +326,20 @@ class make_wrapper:
         
         """
         #### copy func characteristics to wrapper
-        func = get_component_method(instance,component_name, method_name)
+        if func is None:
+            func = get_component_method(instance, component_name, method_name)
+
         functools.update_wrapper(self, func)
         del self.__wrapped__   # delete actual function to remove DataGroup connection. no pickling groups!!!
         
         #### add the correct sig to this method
         # sig = inspect.signature(func)  
         sig = helpers.enable_override(func, instance)
+        # Strip 'self' if func was unbound when inspected
+        params = list(sig.parameters.values())
+        if params and params[0].name == 'self':
+            sig = sig.replace(parameters=params[1:])
+            
         self.originalSig = sig       # original signature used with method call, useful for override kind hook
             
         new_param = inspect.Parameter('dataUnit', inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -373,7 +414,7 @@ class make_wrapper:
         du.set_orAttrs(self.component_name, self.orAttrs)
         
         du_func = get_component_method(du, self.component_name, self.method_name)
-        
+        # print(du_func)
         # Pre-call hooks
         is_plot = self.orKind and 'plot' in self.orKind.lower()
 
@@ -462,23 +503,22 @@ def get_base(instance,iLevel='du'):
         # level = base.inheritance_level()
     return base
 
+# def get_component_method(obj,component_name, method_name):
+#     if component_name == 'self':
+#         # the "component" is actually self
+#         component = obj
+#     else: 
+#         #The method is within a component
+#         component = getattr(obj,component_name,None)
+#     if component is not None:
+#         func = getattr(component,method_name,None)
+#     else:
+#         func=None
+#     return func
 
-
-def get_component_method(obj,component_name, method_name):
-    if component_name == 'self':
-        # the "component" is actually self
-        component = obj
-    else: 
-        #The method is within a component
-        component = getattr(obj,component_name,None)
-    if component is not None:
-        func = getattr(component,method_name,None)
-    else:
-        func=None
-    return func
-
-
-        
+def get_component_method(instance, component_name, method_name):
+    target = instance if component_name in (None, "self") else getattr(instance, component_name)
+    return getattr(target, method_name, None)
 
 def get_parent_attr(obj, method_name):
     # Skip the first element [1:] so we don't grab the runtime class itself
@@ -489,5 +529,3 @@ def get_parent_attr(obj, method_name):
         if method and method_name in cls.__dict__:
             return method
     return None
-    
-

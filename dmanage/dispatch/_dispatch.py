@@ -10,7 +10,7 @@ import uuid
 
 from dmanage.meta import metastring as ms
 from dmanage.dispatch._scheduler import Scheduler
-from dmanage.dispatch._job import Job,PrettyList
+from dmanage.dispatch._job import Job,DispatchList
 from dmanage._compat import pyro_expose, pyro_behavior,HAS_PYRO5
 
 __all__ = ["load_job_config", "Dispatcher","get_dispatch_proxy"]
@@ -63,9 +63,9 @@ class Dispatcher():
         self.jobs = self.scheduler.jobs    # currently a copy for convenience
     
     
-    def _compose_path(self,params, equiv='-', sep='/', order=False,format=None,numDecimals=3):
+    def _compose_path(self,params, equiv='-', sep='/', item_sep=",",order=False,format=None,numDecimals=3):
         run_base_dir = Path(self.run_base_dir)
-        tail_path = Path(ms.compose(params,equiv, sep, order,format,numDecimals) )
+        tail_path = Path(ms.compose(params,equiv, sep,item_sep, order,format,numDecimals) )
         return run_base_dir / tail_path
     
     ##########################
@@ -187,7 +187,7 @@ class Dispatcher():
     ##########################
     @pyro_expose
     def get_jobs(self):
-        output = PrettyList([])
+        output = DispatchList([])
         for job in self.jobs.values():
             output.append(job.to_dict())
         return output

@@ -4,7 +4,7 @@ from helpers.dispatch_object import TestDispatcher
 from pathlib import Path
 import threading
 import time
-from dmanage.dispatch._job import PrettyList,PrettyDict
+from dmanage.dispatch._job import DispatchList,DispatchDict
 
 try:
     import Pyro5.api
@@ -85,8 +85,8 @@ def test_dispatch_rpc(dispatch_rpc_uri):
             dispatch.create_job(model_path, job_params=job_parameter, nc=1)
 
         jobs = dispatch.get_jobs()
-        assert isinstance(jobs,(PrettyList))     # checks dispatch serializers
-        assert isinstance(jobs[0],(PrettyDict))     # checks dispatch serializers
+        assert isinstance(jobs,(DispatchList))     # checks dispatch serializers
+        assert isinstance(jobs[0],(DispatchDict))     # checks dispatch serializers
         assert len(jobs) >= len(job_parameters)
         assert jobs[0]["status"] == "PENDING"
         dispatch.submit_pending()

@@ -96,8 +96,6 @@ class PrettyList(list):
     def __repr__(self):
         return str(self)
 
-
-
 @dataclass
 class Job:
     job_id: str

@@ -219,7 +219,7 @@ class Scheduler(BaseScheduler):
     def cleanup(self) -> None:
         """Full cleanup method for explicit or RPC invocations."""
         self.kill_active_jobs(force=True)
-        self.stop_scheduler()
+        self.stop()
         if self._finalizer.alive:
             self._finalizer()
 

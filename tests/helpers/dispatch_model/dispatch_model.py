@@ -8,7 +8,7 @@ import time
 from dmanage.dispatch import load_job_config
 var0 = 100
 var1 = 100
-time_sleep = 5
+time_sleep = 0.5
 print(f"Variables before loading job config: \n    var0 = {var0}, var1 = {var1}\n")
 load_job_config()
 print(f"Variables after loading job config: \n    var0 = {var0}, var1 = {var1}\n")

@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
 import importlib.util
-import Pyro5.api
-
+from dmanage._compat import pyro_expose,HAS_PYRO5
 import dmanage.config
 from ._utils import expose_all, pyroize_object
+from dmanage.utils.serializers import register_all_serializers
+register_all_serializers()
 
 __all__ = ["PyroFactory","start_factory"]
 
-@Pyro5.api.expose
+@pyro_expose
 class PyroFactory:
     """
     Factory to create pyro objects on a remote machine to connect to as a proxy

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 import dmanage.config
 sys.path.insert(0, str(Path(__file__).parent.resolve()))
-from strata_objects import Parent,MyDataGroup,MyDataUnit,MyNewDataGroup,MyNewDataUnit
+from strata_objects import Parent,MyDataGroup,MyDataUnit,MyNewDataGroup,MyNewDataUnit,MySuperGroup
 
 ONLY_EXPOSED = False
 Pyro5.api.config.PICKLE_ENABLE = True  # Enabling pickle is a massive security risk

@@ -2,10 +2,12 @@
 
 import json
 import os
-from dmanage.dispatch import SubProcEngine, Dispatcher,pyro_behavior,pyro_expose
+from dmanage.dispatch import SubProcEngine, Dispatcher
+from dmanage._compat import pyro_behavior,pyro_expose
 import subprocess
 from pathlib import Path
 import shutil
+import hashlib
 
 class TestEngine(SubProcEngine):
     def launch(self, job):
@@ -60,8 +62,40 @@ class TestDispatcher(Dispatcher):
         self.model_ignore_patterns.extend([])
         script_dir = Path(__file__).parent.resolve()
         self.run_base_dir = script_dir / "../data/"
+        self.delete_run_base()
+        
+    def delete_run_base(self):
         shutil.rmtree(self.run_base_dir, ignore_errors=True)
-    
+        
+    def verify_jobs(self,):
+        """Verify each job's directory, copied model, and output.log using job records."""
+        
+
+        for job in self.jobs.values():
+            # Adjust key name ('dir', 'workdir', 'path', etc.) to match your job dict
+            job_dir = Path(job.run_path)
+            source_model = job.model_path
+            expected_model_hash = _sha256(source_model)
+            assert job_dir.is_dir(), f"Missing job directory: {job_dir}"
+
+            copied_model = job_dir / source_model.name
+            output_log = job_dir / "output.log"
+
+            assert copied_model.is_file(), f"Missing model file: {copied_model}"
+            assert _sha256(copied_model) == expected_model_hash, (
+                f"Model hash mismatch in {copied_model}"
+            )
+
+            assert output_log.is_file(), f"Missing output log: {output_log}"
+            log_text = output_log.read_text(encoding="utf-8")
+            assert log_text.strip(), f"Empty output.log in {job_dir}"
+            assert "Traceback" not in log_text, f"Error in {output_log}:\n{log_text}"
+
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
 
 def main(args=None):
     import sys

@@ -5,8 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 import functools
 import numpy as np
 from dmanage.utils.objinfo import is_iterable
+from dmanage.utils.system import is_debugging
 import sys
-import bdb
+
 import atexit
 import ast
 import os
@@ -213,25 +214,7 @@ def split_sequence(seq, n):
     return [seq[i * k + min(i, m):(i + 1) * k + min(i + 1, m)] for i in range(n)]
 
 DEBUG_PROTECT = True
-def _is_debugging():
-    """Returns True if running under any major Python debugger (Spyder, VS Code, PyCharm, pdb, ipdb)."""
-    # 1. Classic trace-based debuggers (Spyder, pdb, ipdb, debugpy/pydevd on Python <= 3.11)
-    if sys.gettrace() is not None:
-        return True
 
-    # 2. Python 3.12+ sys.monitoring debuggers (newer VS Code debugpy, PyCharm pydevd, Python 3.14+ pdb)
-    if hasattr(sys, 'monitoring'):
-        if sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID) is not None:
-            return True
-
-    # 3. Active Bdb/Pdb/SpyderPdb instance on the call stack (e.g., paused at breakpoint())
-    frame = sys._getframe()
-    while frame is not None:
-        if isinstance(frame.f_locals.get('self'), bdb.Bdb):
-            return True
-        frame = frame.f_back
-
-    return False
 
 
 
@@ -297,7 +280,7 @@ if WRAPPER_TYPE == 'class':
                 nc = kwargs['nc'] if self.ncPass else kwargs.pop('nc')
             else:
                 nc = 1
-            if nc != 1 and _is_debugging() and DEBUG_PROTECT:
+            if nc != 1 and is_debugging() and DEBUG_PROTECT:
                 print(f"Debugging detected, overriding 'nc' in method '{self.func.__name__}': nc=1, continuing ...")
                 kwargs.pop('nc', None)  # Ensure child calls don't receive the old nc either
                 nc = 1

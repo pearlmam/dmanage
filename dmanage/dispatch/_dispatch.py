@@ -9,22 +9,11 @@ import os
 import uuid
 
 from dmanage.meta import metastring as ms
-from ._scheduler import Scheduler
-from ._job import Job,PrettyList
+from dmanage.dispatch._scheduler import Scheduler
+from dmanage.dispatch._job import Job,PrettyList
+from dmanage._compat import pyro_expose, pyro_behavior,HAS_PYRO5
 
-try:
-    import Pyro5.api
-    pyro_expose = Pyro5.api.expose
-    pyro_behavior = Pyro5.server.behavior
-except ImportError:
-    # No-op decorator if Pyro5 is not installed
-    def pyro_expose(obj):
-        return obj
-    # No-op decorator factory (accepts configuration args, returns decorator)
-    def pyro_behavior(*args, **kwargs):
-        return lambda obj: obj
-
-__all__ = ["load_job_config", "Dispatcher","pyro_expose","pyro_behavior"]
+__all__ = ["load_job_config", "Dispatcher"]
 
 
 def load_job_config(inject_globals: bool = True, require_existing: bool = True) -> dict:
@@ -64,7 +53,7 @@ def load_job_config(inject_globals: bool = True, require_existing: bool = True) 
 @pyro_expose
 @pyro_behavior(instance_mode="single")
 class Dispatcher():
-    def __init__(self,engine,run_base_dir=None,max_concurrent_jobs = 2, poll_interval = 2.0):
+    def __init__(self,engine,run_base_dir=None,max_concurrent_jobs = 2, poll_interval = 2.0, **kw):
         
         self.model_include_patterns = None
         self.model_ignore_patterns = ["__pycache__", "*.pyc", "*.log", ".git","*.h5","*.png"]
@@ -151,7 +140,7 @@ class Dispatcher():
         return job.to_dict()
     
     @pyro_expose
-    def submit_job(self, job: str | Job, nc: [int] = None):
+    def submit_job(self, job: str | Job, nc: int = None):
         if not self.scheduler.is_running:
             raise Exception("The scheduler is NOT running! Start the scheduler before submiting jobs.")
         job = self.jobs[job] if isinstance(job, str) else job
@@ -265,6 +254,36 @@ class Dispatcher():
     @pyro_expose
     def set_max_concurrent_cores(self, max_concurrent_cores: int) -> None:
         self.scheduler.max_concurrent_cores = max_concurrent_cores
+        
+    @property
+    @pyro_expose
+    def run_base_dir(self) -> str:
+        return self._run_base_dir
+
+    @run_base_dir.setter
+    @pyro_expose
+    def run_base_dir(self, value: str) -> None:
+        self._run_base_dir = value
+    
+    @pyro_expose
+    @property
+    def model_include_patterns(self) -> Optional[List[str]]:
+        return self._model_include_patterns
+    
+    @pyro_expose
+    @model_include_patterns.setter
+    def model_include_patterns(self, value: Optional[List[str]]) -> None:
+        self._model_include_patterns = list(value) if value is not None else None
+    
+    @pyro_expose
+    @property
+    def model_ignore_patterns(self) -> List[str]:
+        return self._model_ignore_patterns
+    
+    @pyro_expose
+    @model_ignore_patterns.setter
+    def model_ignore_patterns(self, value: Optional[List[str]]) -> None:
+        self._model_ignore_patterns = list(value) if value is not None else []
     
   
     def shutdown(self):

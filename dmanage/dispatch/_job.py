@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List,TextIO
 from tabulate import tabulate, TableFormat, Line, DataRow
 
-__all__ = ["PrettyDict", "PrettyList","Job"]
+__all__ = ["DispatchDict", "DispatchList","Job"]
 def check_path(path):
     path = Path(path)
     if path.is_dir():
@@ -36,7 +36,7 @@ horizontal_only = TableFormat(
     with_header_hide=None
 )
 
-class PrettyDict(dict):
+class DispatchDict(dict):
     def __init__(self, *args, tablefmt=horizontal_only, headers=("Key", "Value"), **kwargs):
         super().__init__(*args, **kwargs)
         self.tablefmt = tablefmt
@@ -83,14 +83,14 @@ class PrettyDict(dict):
     def __repr__(self):
         return str(self)
 
-class PrettyList(list):
+class DispatchList(list):
     def __init__(self, *args, separator="\n\n", **kwargs):
         super().__init__(*args, **kwargs)
         self.separator = separator
 
 
     def __str__(self):
-        # Join the str() representation of each PrettyDict using the separator
+        # Join the str() representation of each DispatchDict using the separator
         return self.separator.join(str(item) for item in self)
 
     def __repr__(self):
@@ -168,7 +168,7 @@ class Job:
         start_time = datetime.fromtimestamp(self.start_time).strftime(strftime) if self.start_time else None
         end_time = datetime.fromtimestamp(self.end_time).strftime(strftime) if self.end_time else None
         
-        return PrettyDict({
+        return DispatchDict({
             "job_id": self.job_id,
             "model_path": str(self.model_path.resolve()),
             "run_path": str(self.run_path.resolve()),

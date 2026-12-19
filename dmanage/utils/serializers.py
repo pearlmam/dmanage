@@ -78,9 +78,9 @@ def register_core_serializers():
 
 def register_all_serializers():
     """Register all Pyro5 RPC hooks (core + dispatch + rstrata)."""
-    from dmanage.dispatch._serializers import register_pretty_serializers
+    from dmanage.dispatch._serializers import register_dispatch_serializers
     from dmanage.rstrata._serializers import register_uri_serializers
 
     register_core_serializers()
-    register_pretty_serializers()
+    register_dispatch_serializers()
     register_uri_serializers()

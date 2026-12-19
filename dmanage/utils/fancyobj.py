@@ -8,17 +8,29 @@ class PrettyDict(dict):
         self.sig_figs = sig_figs
 
     def _get_var_name(self):
-        # Walk up the call stack to find the variable referencing this instance
+        skip_names = {"out", "result", "obj", "val", "value", "item", "self"}
         frame = inspect.currentframe()
         try:
             while frame:
+                # Only look at actual caller frames outside PrettyDict
                 if frame.f_locals.get("self") is not self:
-                    for var_name, val in frame.f_locals.items():
-                        if val is self and not var_name.startswith("_"):
-                            return var_name
+                    func_name = frame.f_code.co_name
+                    mod = frame.f_globals.get("__name__", "")
+
+                    if (
+                        not mod.startswith(("IPython", "ipykernel", "pprint", "reprlib"))
+                        and func_name not in ("_repr_pretty_", "format_dict", "write_format_data", "default")
+                    ):
+                        for var_name, val in frame.f_locals.items():
+                            if (
+                                val is self
+                                and not var_name.startswith("_")
+                                and var_name not in skip_names
+                            ):
+                                return var_name
                 frame = frame.f_back
         finally:
-            del frame  # Prevent reference cycles
+            del frame
         return None
 
     def _format_value(self, val, indent=0):
@@ -84,3 +96,29 @@ class PrettyDict(dict):
 
         max_width = max(len(title), *(len(line) for line in body.splitlines()))
         return f"{title}\n{'─' * max_width}\n{body}\n"
+    
+    def __repr__(self):
+        return self.__str__()
+    
+    
+    
+class PrettyList(list):
+    def __str__(self):
+        if not self:
+            return "[]"
+
+        blocks = []
+        has_multiline = False
+        for i, item in enumerate(self):
+            item_str = str(item)
+            if "\n" in item_str:
+                has_multiline = True
+                indented = "\n".join(f"  {line}" for line in item_str.splitlines())
+                blocks.append(f"[{i}]\n{indented}")
+            else:
+                blocks.append(f"[{i}] {item_str}")
+
+        sep = "\n\n" if has_multiline else "\n"
+        return sep.join(blocks)
+    def __repr__(self):
+        return self.__str__()

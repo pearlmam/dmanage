@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 
-
+import itertools
 from dmanage._compat import pd
 from dmanage.utils import objinfo
-__all__ = ["combine_dicts", "decombine_dicts", "combine_dfs"]
+from dmanage.utils.fancyobj import PrettyDict,PrettyList
+
+__all__ = ["combine_dicts", "decombine_dicts", "combine_dfs","make_param_grid"]
 def combine_dicts(dictList):
     outDict = {}
     for dictionary in dictList:
@@ -51,6 +53,21 @@ def combine_dfs(dfList,tagVars=None,axis=1):
         df.columns = index
 
     return df
+
+def make_param_grid(sweep_params,pretty=False):
+    """Generate all combinations of parameters from a dict of iterables."""
+    keys = list(sweep_params.keys())
+    # Wrap single scalar values in a list so you can mix fixed & swept params
+    values = [
+        v if isinstance(v, (list, tuple, set)) else [v]
+        for v in sweep_params.values()
+    ]
+    if pretty:
+        # return PrettyList(PrettyDict(zip(keys, combo)) for combo in itertools.product(*values))
+        return PrettyList(dict(zip(keys, combo)) for combo in itertools.product(*values))
+    else:
+        return [dict(zip(keys, combo)) for combo in itertools.product(*values)]
+
 if __name__ == "__main__":
         
     sweepVar = {'sweepVarName':[100,200]}
@@ -70,3 +87,5 @@ if __name__ == "__main__":
     
     df = combine_dfs(dfs,var=sweepVar,axis=0)
     print(df)
+
+

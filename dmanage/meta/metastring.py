@@ -4,7 +4,7 @@ import numpy as np
 import re
 import decimal
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import numbers
 
 from dmanage import _compat
@@ -39,7 +39,16 @@ def smartString(val,numDecimals=3):
     
     return string
 
-def compose(dataStruct, equiv='-', sep='_', order=False, fmt=None, numDecimals=3):
+def compose(
+    dataStruct,
+    equiv='-',
+    sep='_',
+    item_sep=',',
+    order=False,
+    fmt=None,
+    numDecimals=3,
+    max_list_len=None,
+):
     if len(dataStruct) < 1:
         return ''
 
@@ -53,14 +62,30 @@ def compose(dataStruct, equiv='-', sep='_', order=False, fmt=None, numDecimals=3
         elif obj_type == 'Series':
             dataStruct = dataStruct.to_dict()
 
+    def _should_skip_seq(val):
+        if not isinstance(val, (list, tuple, set)):
+            return False
+        if not val:
+            return True
+        if max_list_len is not None and len(val) > max_list_len:
+            return True
+        return False
+
     def _format_val(value, f):
+        if isinstance(value, Path):
+            return value.stem
         if isinstance(value, str):
             return value
+        if isinstance(value, (list, tuple, set)):
+            if not value:
+                return ''
+            items = natsort.natsorted(value) if (order or isinstance(value, set)) else value
+            return item_sep.join(_format_val(v, f) for v in items)
         if f is not None:
-            return f % value
+            return (f % value).replace('E+', 'E').replace('e+', 'e')
         if isinstance(value, numbers.Integral) and not isinstance(value, bool):
             return str(int(value))
-        return smartString(value, numDecimals)
+        return smartString(value, numDecimals).replace('E+', 'E').replace('e+', 'e')
 
     is_seq_fmt = isinstance(fmt, (list, tuple))
     parts = []
@@ -68,6 +93,10 @@ def compose(dataStruct, equiv='-', sep='_', order=False, fmt=None, numDecimals=3
     if isinstance(dataStruct, dict):
         keys = natsort.natsorted(list(dataStruct.keys())) if order else list(dataStruct.keys())
         for i, key in enumerate(keys):
+            val = dataStruct[key]
+            if _should_skip_seq(val):
+                continue
+
             if isinstance(fmt, dict):
                 f = fmt.get(key)
             elif is_seq_fmt:
@@ -75,12 +104,15 @@ def compose(dataStruct, equiv='-', sep='_', order=False, fmt=None, numDecimals=3
             else:
                 f = fmt
 
-            val_str = _format_val(dataStruct[key], f)
+            val_str = _format_val(val, f)
             parts.append(f"{key}{equiv}{val_str}")
 
     elif isinstance(dataStruct, list):
         items = natsort.natsorted(dataStruct) if order else dataStruct
         for i, item in enumerate(items):
+            if _should_skip_seq(item):
+                continue
+
             if is_seq_fmt:
                 f = fmt[i] if i < len(fmt) else None
             elif isinstance(fmt, dict):
@@ -92,96 +124,123 @@ def compose(dataStruct, equiv='-', sep='_', order=False, fmt=None, numDecimals=3
 
     return sep.join(parts)
 
-
-# ??? this function also needs to also read all metadata with checkVars undefined
-# ??? this also can only handle number values, need to include strings.
-# ??? should return DF
-
-def parse(files, checkVars=None, equiv='-', sep=['/','_'], fmt=None, nc=1):
-    """ Description
-    this parses through the filename to get variable values
+def parse(files, checkVars=None, equiv='-', sep=('/', '_'), item_sep=',', fmt=None, nc=1):
+    """Parse variable values from one or more file paths.
 
     Parameters
     ----------
-    files : str, list
-        string or list/array of strings, file location(s)
-    checkVars : list
-        contains the identifiers of the desired variables (ex. ['L-','T-','exp-','ND-']).
+    files : str or iterable of str
+        File path or collection of file paths.
+    checkVars : list, optional
+        Variable identifiers to extract (e.g. ['L-', 'T-', 'exp-', 'ND-']
+        or ['L', 'T', 'exp', 'ND']).
+    equiv : str, default '-'
+        Separator between variable name and value.
+    sep : str or iterable of str, default ('/', '_')
+        Separator(s) between key-value tokens in the path.
+    item_sep : str or None, default ','
+        Separator for list-valued tokens (e.g. 'layers-16,32').
+        Set to None to disable list splitting.
+    fmt : type, callable, str, dict, or sequence, optional
+        Formatting/casting rule(s) passed to `format_value`.
+    nc : int, default 1
+        Number of cores for `parallelize_iterator_method`.
 
     Returns
     -------
-    data : numpy.array
-        A numpy array containing the values associated with the identifiers for all the files
-        Examples:
-        filename = '/path/to/file/name_L-10mW_T-100C_exp-1ms_ND-0.tiff'
-        output1 = parseFilename(files=filename, checkVars=['L-','T-','exp-','ND-'])
-        output1 = np.array([10,100,1,0])
-
-        filenames = ['/path/to/file/name_L-10mW_T-100C_exp-1ms_ND-0.tiff', '/path/to/file/name_L-500mW_T-400C_exp-25ms_ND-0.tiff']
-        output2 = parseFilename(file=filenames, checkVars=['L-','T-','exp-'])
-        output2 = np.array([[10,100,1],[500,400,25]])
+    pandas.DataFrame or list of dict
     """
-    if not is_iterable(files) or isinstance(files, str): 
+    if isinstance(files, (str, Path)) or not is_iterable(files):
         files = [files]
-        
+
     parse_filename_ = parallelize_iterator_method(_parse)
-    results = parse_filename_(files, checkVars, equiv=equiv, sep=sep, fmt=fmt, nc=nc)
+    results = parse_filename_(
+        files,
+        checkVars,
+        equiv=equiv,
+        sep=sep,
+        item_sep=item_sep,
+        fmt=fmt,
+        nc=nc,
+    )
 
     if getattr(_compat, "HAS_PANDAS", False):
         return pd.DataFrame(results)
     return results
 
 
-def _parse(file, checkVars=None, equiv='-', sep=['/', '_'], fmt=None):
-    file = Path(file)
-    if not isinstance(sep, (list, tuple)):
+def _get_col_rule(fmt, col, idx, fmt_map, fmt_list):
+    """Select the formatting rule for a column."""
+    if isinstance(fmt, dict):
+        return fmt.get(col)
+    if fmt_map is not None:
+        return fmt_map.get(col)
+    if fmt_list is not None:
+        return fmt_list[idx] if idx < len(fmt_list) else None
+    return fmt
+
+
+def _cast_value(value_str, rule, item_sep):
+    """Format a single value string, or split and format a list value."""
+    def _cast_one(v):
+        try:
+            return format_value(v, rule)
+        except (ValueError, TypeError):
+            return v
+
+    if item_sep and item_sep in value_str:
+        return [_cast_one(v) for v in value_str.split(item_sep)]
+    return _cast_one(value_str)
+
+def _parse(file, checkVars=None, equiv='-', sep=('/', '_'), item_sep=',', fmt=None):
+    # If the input is a raw Windows string on a POSIX machine, strip extension safely
+    if isinstance(file, str) and '\\' in file and '/' not in file:
+        p = PureWindowsPath(file)
+        file_name = str(p.parent / p.stem)
+    else:
+        p = Path(file)
+        file_name = str(p) if p.is_dir() else str(p.parent / p.stem)
+
+    if isinstance(sep, str) or not hasattr(sep, '__iter__'):
         sep = [sep]
+    else:
+        sep = list(sep)
+
+    # If '/' or '\\' is used as a separator, match both so cross-platform paths always split
+    if '/' in sep and '\\' not in sep:
+        sep.append('\\')
+    elif '\\' in sep and '/' not in sep:
+        sep.append('/')
 
     if checkVars is not None:
         if isinstance(checkVars, str) or not hasattr(checkVars, '__iter__'):
             checkVars = [checkVars]
         checkVars = [str(v).rstrip(equiv) for v in checkVars]
 
-    # Normalize list-like `fmt` (lists, tuples, arrays)
-    fmt_map = None
-    is_fmt_sequence = (
-        hasattr(fmt, '__iter__') 
-        and not isinstance(fmt, (str, bytes, dict, type))
+    is_fmt_seq = hasattr(fmt, '__iter__') and not isinstance(fmt, (str, bytes, dict, type))
+    fmt_list = list(fmt) if is_fmt_seq else None
+    fmt_map = (
+        {var: fmt_list[i] for i, var in enumerate(checkVars) if i < len(fmt_list)}
+        if (fmt_list is not None and checkVars is not None)
+        else None
     )
 
-    if is_fmt_sequence:
-        fmt_list = list(fmt)
-        if checkVars is not None:
-            # Pair checkVars order directly to fmt rules
-            fmt_map = {var: fmt_list[i] for i, var in enumerate(checkVars) if i < len(fmt_list)}
-
-    row = {}
-    file_name = str(file) if file.is_dir() else str(file.parent / file.stem)
     regex_pattern = '|'.join(map(re.escape, sep))
     parts = re.split(regex_pattern, file_name)
-    
+
+    row = {}
     discovery_idx = 0
     for part in parts:
-        if equiv in part:
-            col, value_str = part.split(equiv, 1)
+        if equiv not in part:
+            continue
 
-            if checkVars is None or col in checkVars:
-                # Rule selection priority: Dict -> Formatted Sequence -> Discovery Order -> Scalar Rule
-                if isinstance(fmt, dict):
-                    col_rule = fmt.get(col)
-                elif fmt_map is not None:
-                    col_rule = fmt_map.get(col)
-                elif is_fmt_sequence:
-                    col_rule = fmt_list[discovery_idx] if discovery_idx < len(fmt_list) else None
-                else:
-                    col_rule = fmt
+        col, value_str = part.split(equiv, 1)
+        if checkVars is not None and col not in checkVars:
+            continue
 
-                try:
-                    row[col] = format_value(value_str, col_rule)
-                except (ValueError, TypeError):
-                    row[col] = value_str
-
-                discovery_idx += 1
+        rule = _get_col_rule(fmt, col, discovery_idx, fmt_map, fmt_list)
+        row[col] = _cast_value(value_str, rule, item_sep)
+        discovery_idx += 1
 
     return row
 

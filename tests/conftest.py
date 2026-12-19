@@ -6,7 +6,7 @@ import time
 import pytest
 import dmanage.config
 
-def is_port_open(host="127.0.0.1", port=44444):
+def is_port_open(host="127.0.0.1", port=44445):
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
@@ -24,10 +24,10 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def check_rpc_server_marker(request):
-    """Dynamically skips tests marked with @requires_rpc_server if port 44444 is closed."""
+    """Dynamically skips tests marked with @requires_rpc_server if port 44445 is closed."""
     if request.node.get_closest_marker("requires_rpc_server"):
         if not is_port_open():
-            pytest.skip("RPC Factory server is not running on port 44444.")
+            pytest.skip("RPC Factory server is not running on port 44445.")
 
 @pytest.fixture(scope="session")
 def rpc_factory_daemon():
@@ -70,7 +70,7 @@ def rpc_factory_daemon():
             log_file.close()
             logs = log_path.read_text(encoding="utf-8")
             pytest.fail(
-                f"Timed out after {timeout}s waiting for `dmanage-factory` to open port 44444.\n"
+                f"Timed out after {timeout}s waiting for `dmanage-factory` to open port 44445.\n"
                 f"SERVER LOGS:\n{logs}"
             )
 

@@ -48,7 +48,7 @@ def dispatch_rpc_uri():
     from dmanage.utils.serializers import register_core_serializers
     register_core_serializers()
 
-    daemon = Pyro5.api.Daemon(host="127.0.0.1", port=44444)
+    daemon = Pyro5.api.Daemon(host="127.0.0.1", port=44445)
     uri = daemon.register(TestDispatcher, objectId="ProxyDispatch")
 
     thread = threading.Thread(target=daemon.requestLoop, daemon=True)

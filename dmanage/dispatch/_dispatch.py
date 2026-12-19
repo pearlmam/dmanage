@@ -13,7 +13,7 @@ from dmanage.dispatch._scheduler import Scheduler
 from dmanage.dispatch._job import Job,PrettyList
 from dmanage._compat import pyro_expose, pyro_behavior,HAS_PYRO5
 
-__all__ = ["load_job_config", "Dispatcher"]
+__all__ = ["load_job_config", "Dispatcher","get_dispatch_proxy"]
 
 
 def load_job_config(inject_globals: bool = True, require_existing: bool = True) -> dict:
@@ -255,6 +255,10 @@ class Dispatcher():
     def set_max_concurrent_cores(self, max_concurrent_cores: int) -> None:
         self.scheduler.max_concurrent_cores = max_concurrent_cores
         
+    @pyro_expose
+    def get_max_concurrent_cores(self,) -> int:
+        return self.scheduler.max_concurrent_cores
+        
     @property
     @pyro_expose
     def run_base_dir(self) -> str:
@@ -288,6 +292,27 @@ class Dispatcher():
   
     def shutdown(self):
         self.scheduler.cleanup()
+        
+    # -------------------------------------------------------------------------
+    # RPC ProxyWrap methods, not needed but can to improve attribute access from proxy
+    # -------------------------------------------------------------------------
+    # @pyro_expose
+    # def __get_comp_uris__(self):
+    #     return {}
+    
+    # @pyro_expose
+    # def __get_attribute_names__(self):
+    #     return []
+
+    # @pyro_expose
+    # def __get_attribute__(self, name):
+    #     return getattr(self, name)
+    
+
+from dmanage.rstrata import ProxyWrap
+
+def get_dispatch_proxy(uri):
+    return ProxyWrap(uri)
     
 if __name__ == "__main__":
     pass

@@ -133,25 +133,35 @@ class ProxyWrap:
         self._proxy = Pyro5.api.Proxy(uri)
         self._comp_cache = {}
         self._get_component_proxies()
-        self._proxy_attrs = set(self._proxy.__get_attribute_names__())
+        self._proxy_attrs = set(self._get_attribute_names())
         self._proxy_methods = set(dir(self._proxy))
         self._comp_names = set(self._comp_cache)
 
+    def _call_if_exists(self, method_name, *args, default=None, **kwargs):
+        if not hasattr(self._proxy, method_name):
+            return default
+        return getattr(self._proxy, method_name)(*args, **kwargs)
+
     def _get_component_proxies(self):
-        for name, uri in self._proxy.__get_comp_uris__().items():
+        comp_uris = self._call_if_exists("__get_comp_uris__", default={})
+        for name, uri in comp_uris.items():
             if name not in self._comp_cache:
                 self._comp_cache[name] = ProxyWrap(uri)
         self._comp_names = set(self._comp_cache)
+        return self._comp_names
 
     def _get_proxy_attr(self, name):
-        return self._proxy.__get_attribute__(name)
+        return self._call_if_exists("__get_attribute__", name, default=None)
 
     def _register_components(self):
-        self._proxy.__register_components__()
-        self._get_component_proxies()
+        if hasattr(self._proxy, "__register_components__"):
+            self._proxy.__register_components__()
+            self._get_component_proxies()
 
     def _get_attribute_names(self):
-        self._proxy_attrs = self._proxy.__get_attribute_names__()
+        attr_names = self._call_if_exists("__get_attribute_names__", default=[])
+        self._proxy_attrs = set(attr_names)
+        return self._proxy_attrs
 
     def __dir__(self):
         return sorted(
@@ -170,7 +180,7 @@ class ProxyWrap:
         arrays defined, see ExposeComps class in server.py/
         """
         if is_private_attribute(name):
-            return getattr(self, name)
+            return object.__getattribute__(self, name)
         elif name in self._comp_names:
             return self._comp_cache[name]
         elif name in self._proxy_attrs:

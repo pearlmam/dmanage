@@ -139,7 +139,7 @@ class Job:
         """Call when the process is spawned."""
         self.start_time = time.time()
         self.status = "RUNNING"
-
+    
     def mark_finished(self, status: str = "COMPLETED") -> None:
         """Call when the process exits or is killed ('COMPLETED', 'KILLED', 'FAILED')."""
         self.end_time = time.time()

@@ -87,7 +87,6 @@ class Dispatcher():
         elif job_params:
             run_path = self._compose_path(job_params)
         
-        
         """Creates a job using an optional custom ID or an auto-generated UUID."""
         actual_id = job_id or self._generate_job_id()
 
@@ -245,20 +244,28 @@ class Dispatcher():
     # -------------------------------------------------------------------------
     @pyro_expose
     def set_poll_interval(self, poll_interval: float) -> None:
+        print(f"poll_interval set to {poll_interval}")
         self.scheduler.poll_interval = poll_interval
         
     @pyro_expose
     def set_max_concurrent_jobs(self, max_concurrent_jobs: int) -> None:
+        print(f"max_concurrent_jobs set to {max_concurrent_jobs}")
         self.scheduler.max_concurrent_jobs = max_concurrent_jobs
         
     @pyro_expose
     def set_max_concurrent_cores(self, max_concurrent_cores: int) -> None:
+        print(f"max_concurrent_cores set to {max_concurrent_cores}")
         self.scheduler.max_concurrent_cores = max_concurrent_cores
         
     @pyro_expose
     def get_max_concurrent_cores(self,) -> int:
         return self.scheduler.max_concurrent_cores
         
+    @pyro_expose
+    def set_run_base_dir(self,run_base_dir):
+        print(f"run_base_dir set to '{run_base_dir}'")
+        self.run_base_dir = run_base_dir
+    
     @property
     @pyro_expose
     def run_base_dir(self) -> str:

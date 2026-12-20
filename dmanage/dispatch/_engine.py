@@ -33,6 +33,9 @@ class ExecutionEngine(ABC):
     
     def setup_workspace(self, job) -> Path:
         pass
+    
+    def teardown(self,job):
+        pass
 
 
 # class WarpXEngine(ExecutionEngine):

@@ -103,21 +103,32 @@ class BaseScheduler(ABC):
         # if status == "KILLED":
         self._cleanup_job_refs(job)
         
-    def _poll_job(self, job: Any,**kwargs) -> Dict[str, Any]:
+    def _poll_job(self, job: Any, **kwargs) -> Dict[str, Any]:
         """Polls an active process, updates status on completion, and cleans up handles."""
+        if job.status != "RUNNING" or not job._pid:
+            return job.to_dict()
+    
         try:
-            if job.status == "RUNNING" and job._pid:
-                status,ret_code = self.engine.get_status(job,**kwargs)
-                if not (status == "RUNNING"):
-                    job.exit_code = ret_code
-                    job.mark_finished(status)
-                    self._cleanup_job_refs(job)
+            status, ret_code = self.engine.get_status(job, **kwargs)
         except Exception as e:
             print(f"Error polling status for active job '{job.job_id}': {e}")
-            job.mark_finished("FAILED")
             job.exit_code = -1
-            self._cleanup_job_refs(job) 
-            
+            job.mark_finished("FAILED")
+            self._cleanup_job_refs(job)
+            return job.to_dict()
+    
+        if status != "RUNNING":
+            job.exit_code = ret_code
+            job.mark_finished(status)  
+    
+            # Isolate post-processing so teardown errors don't overwrite the real exit_code
+            try:
+                self.engine.teardown(job)
+            except Exception as e:
+                print(f"Warning: post_process failed for job '{job.job_id}': {e}")
+            finally:
+                self._cleanup_job_refs(job)
+    
         return job.to_dict()
 
     def _update_job_statuses(self,**kwargs) -> None:

@@ -134,8 +134,11 @@ class ProxyWrap:
         self._comp_cache = {}
         self._get_component_proxies()
         self._proxy_attrs = set(self._get_attribute_names())
-        self._proxy_methods = set(dir(self._proxy))
         self._comp_names = set(self._comp_cache)
+        self._proxy_methods = {
+            name for name in dir(self._proxy)
+            if not is_private_attribute(name)
+            }
 
     def _call_if_exists(self, method_name, *args, default=None, **kwargs):
         if not hasattr(self._proxy, method_name):
@@ -160,7 +163,10 @@ class ProxyWrap:
 
     def _get_attribute_names(self):
         attr_names = self._call_if_exists("__get_attribute_names__", default=[])
-        self._proxy_attrs = set(attr_names)
+        self._proxy_attrs = {
+            name for name in attr_names
+            if not is_private_attribute(name)
+        }
         return self._proxy_attrs
 
     def __dir__(self):
@@ -186,7 +192,13 @@ class ProxyWrap:
         elif name in self._proxy_attrs:
             return self._get_proxy_attr(name)
         else:
-            return getattr(self._proxy, name)
+            attr = getattr(self._proxy, name)
+            if isinstance(attr, Pyro5.client._RemoteMethod):
+                def _remote_call(*args, **kwargs):
+                    return attr(*args, **kwargs)
+                _remote_call.__name__ = name
+                return _remote_call
+            return attr
 
     def __setattr__(self, name, value):
         if is_private_attribute(name):

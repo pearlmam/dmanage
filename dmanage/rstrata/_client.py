@@ -188,6 +188,12 @@ class ProxyWrap:
         else:
             return getattr(self._proxy, name)
 
+    def __setattr__(self, name, value):
+        if is_private_attribute(name):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._proxy, name, value)
+            
     def __reduce__(self):
         raise TypeError(
             f"'{self.__class__.__name__}' objects are not picklable. "

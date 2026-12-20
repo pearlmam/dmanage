@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import numpy as np
 import pandas as pd
+import rlcompleter
 from pandas.testing import assert_frame_equal
 import Pyro5.api
 import pytest
@@ -301,6 +302,32 @@ class TestAllLocal:
         # check backend
         assert "fork" == Factory.get_parallel_start_method()
         assert "multiprocessing" == Factory.get_parallel_backend()
+        
+    @requires_rpc_server
+    def test_proxy_tab_completion(self):
+        """Ensure rlcompleter tab completion works on ProxyWrap without crashing on _RemoteMethod."""
+        Pyro5.api.config.SERIALIZER = "serpent"
+        localDU = MyDataUnit(dataPath)
+        uri = f"PYRO:ProxyFactory@{host}:{port}"
+        Factory = rstrata.ProxyFactory(uri=uri)
+
+        proxyDU = Factory.create(objDU, **kwargsDU)
+
+        # 1. Verify private Pyro5 internals aren't leaked into dir(proxyDU)
+        proxy_dir = dir(proxyDU)
+        assert not any(name.startswith("_Proxy__") for name in proxy_dir)
+        assert not any(name.startswith("_pyro") for name in proxy_dir)
+
+        # 2. Verify rlcompleter works without raising TypeError on __signature__
+        completer = rlcompleter.Completer({"proxyDU": proxyDU})
+        matches = completer.attr_matches("proxyDU.")
+        assert len(matches) > 0
+
+        # 3. Verify all public local methods/attrs show up in completions
+        local_public = [attr for attr in dir(localDU) if not attr.startswith("_")]
+        match_names = {m.removeprefix("proxyDU.").rstrip("(") for m in matches}
+        for attr in local_public:
+            assert attr in match_names, f"Missing '{attr}' from tab completion matches"
 
 
 if __name__ == "__main__":

@@ -71,42 +71,39 @@ class Dispatcher():
     ##########################
     # Job Managment
     ##########################
+
     @pyro_expose
-    def create_job(self, model_path: str,
-                   run_path: str = None,
-                   job_params: Dict = None,
-                   job_config_path: Optional[Path] = None,
-                   job_id: Optional[str] = None,
-                   nc: Optional[int] = 1,
-                   ) -> Dict[str, Any]:
-        
+    def create_job(
+        self,
+        model_path: str,
+        run_path: Optional[str] = None,
+        job_params: Optional[Dict[str, Any]] = None,
+        job_config_path: Optional[str] = None,  # str is safer for Pyro serialization than Path
+        job_id: Optional[str] = None,
+        nc: int = 1,
+    ) -> Dict[str, Any]:
+        """Creates a job using an optional custom ID or an auto-generated UUID."""
         if not run_path and not job_params:
             raise TypeError("Either 'run_path' or 'job_params' must be defined")
-        elif run_path and job_params:
-            pass
-        elif job_params:
+        if not run_path and job_params:
             run_path = self._compose_path(job_params)
-        
-        """Creates a job using an optional custom ID or an auto-generated UUID."""
+    
         actual_id = job_id or self._generate_job_id()
-
-        if actual_id in self.jobs:
-            raise ValueError(f"Job ID '{actual_id}' already exists.")
-        if run_path in self.get_run_paths():
-            raise ValueError(f"Run path '{run_path}' already exists in one or more jobs.")
-        # job = Job.from_config_file(actual_id, job_config_path)
+    
         job = Job(
-            job_id = actual_id, 
+            job_id=actual_id,
             model_path=model_path,
             run_path=run_path,
             params=job_params,
             nc=nc,
-            model_include_patterns = self.model_include_patterns,
-            model_ignore_patterns = self.model_ignore_patterns,
-            )
-        self.jobs[actual_id] = job
-        return job.to_dict()
+            model_include_patterns=self.model_include_patterns,
+            model_ignore_patterns=self.model_ignore_patterns,
+        )
     
+        # Delegate storage and uniqueness checks to the Scheduler
+        self.scheduler.register_job(job)
+        return job.to_dict()
+        
     @pyro_expose
     def set_job_params(
         self,

@@ -94,7 +94,74 @@ def test_dispatch_rpc(dispatch_rpc_uri):
         assert all(j["status"] == "COMPLETED" for j in finished_jobs)
         dispatch.verify_jobs()
         dispatch.delete_run_base()
-        
+
+def test_duplicate_job_id_raises():
+    """Creating two jobs with the same explicit job_id should raise ValueError."""
+    dispatch = TestDispatcher()
+    try:
+        dispatch.create_job(model_path, job_params=job_parameters[0], job_id="dup_id", nc=1)
+        with pytest.raises(ValueError, match="already exists"):
+            dispatch.create_job(model_path, job_params=job_parameters[1], job_id="dup_id", nc=1)
+    finally:
+        dispatch.delete_run_base()
+
+
+def test_duplicate_run_path_raises(tmp_path):
+    """Two queued/active jobs claiming the same run_path should raise ValueError."""
+    dispatch = TestDispatcher()
+    run_dir = tmp_path / "shared_run"
+    try:
+        # First job claims run_dir (doesn't exist on disk yet)
+        dispatch.create_job(model_path, run_path=run_dir, nc=1)
+
+        # Second job claims the exact same run_dir before the first runs
+        with pytest.raises(ValueError, match="Run path"):
+            dispatch.create_job(model_path, run_path=run_dir, nc=1)
+    finally:
+        dispatch.delete_run_base()
+
+
+def test_duplicate_run_path_relative_normalization_raises(tmp_path, monkeypatch):
+    """Equivalent paths (e.g. './shared_run' vs absolute) must still be caught."""
+    dispatch = TestDispatcher()
+    monkeypatch.chdir(tmp_path)
+    abs_run_dir = tmp_path / "shared_run"
+    rel_run_dir = Path("./shared_run")
+
+    try:
+        dispatch.create_job(model_path, run_path=abs_run_dir, nc=1)
+        with pytest.raises(ValueError, match="Run path"):
+            dispatch.create_job(model_path, run_path=rel_run_dir, nc=1)
+    finally:
+        dispatch.delete_run_base()
+
+
+def test_non_empty_run_path_raises(tmp_path):
+    """Submitting a job pointing to a non-empty directory should raise FileExistsError."""
+    dispatch = TestDispatcher()
+    existing_dir = tmp_path / "already_used"
+    existing_dir.mkdir(parents=True)
+    (existing_dir / "leftover.txt").write_text("existing data")
+
+    try:
+        with pytest.raises(FileExistsError, match="not empty"):
+            dispatch.create_job(model_path, run_path=existing_dir, nc=1)
+    finally:
+        dispatch.delete_run_base()
+
+
+def test_duplicate_run_path_rpc(dispatch_rpc_uri, tmp_path):
+    """Verify collision validation also triggers properly over Pyro5 RPC."""
+    run_dir = tmp_path / "rpc_shared_run"
+    with Pyro5.api.Proxy(dispatch_rpc_uri) as dispatch:
+        try:
+            dispatch.create_job(model_path, run_path=run_dir, nc=1)
+            with pytest.raises(ValueError, match="Run path"):
+                dispatch.create_job(model_path, run_path=run_dir, nc=1)
+        finally:
+            dispatch.delete_run_base()
+
+
 
 if __name__ == "__main__":
     

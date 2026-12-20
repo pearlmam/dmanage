@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-
-
+from pathlib import Path
 import threading
 import time
 from typing import  Dict, Any, List, Callable
 from abc import ABC, abstractmethod
+from dmanage.dispatch._job import Job
 import weakref
 
 __all__ = ["BaseScheduler", "Scheduler"]
@@ -41,6 +41,37 @@ class BaseScheduler(ABC):
     @property
     def is_running(self):
         return self._scheduler_thread.is_alive() if hasattr(self._scheduler_thread, 'is_alive') else False
+    
+
+    def register_job(self, job: Job) -> None:
+        if job.job_id in self.jobs:
+            raise ValueError(f"Job ID '{job.job_id}' already exists.")
+    
+        job.check_run_path()
+        self._check_run_path_collision(job)  # Uses Path(...).resolve()
+    
+        self.jobs[job.job_id] = job
+    
+    def _check_run_path_collision(self, job: Job) -> None:
+        """Ensures no other active or queued job is claiming the same run_path."""
+        if job.run_path is None:
+            return
+
+        # Resolve handles relative paths, symlinks, and trailing slashes consistently
+        target_path = Path(job.run_path).resolve()
+
+        for existing_job in self.jobs.values():
+            if existing_job.job_id == job.job_id or existing_job.run_path is None:
+                continue
+
+            # Only block if the other job hasn't finished (or check all if you want strict uniqueness)
+            if existing_job.status in ("PENDING", "QUEUED", "RUNNING"):
+                if Path(existing_job.run_path).resolve() == target_path:
+                    raise ValueError(
+                        f"Run path '{target_path}' is already claimed by job '{existing_job.job_id}' "
+                        f"(status: {existing_job.status})."
+                    )
+    
     
     def _start_scheduler_thread(self) -> None:
         """Starts monitoring thread without keeping a strong reference to self."""

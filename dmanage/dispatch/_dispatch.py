@@ -15,7 +15,6 @@ from dmanage._compat import pyro_expose, pyro_behavior,HAS_PYRO5
 
 __all__ = ["load_job_config", "Dispatcher","get_dispatch_proxy"]
 
-
 def load_job_config(inject_globals: bool = True, require_existing: bool = True) -> dict:
     config_raw = os.environ.get("JOB_CONFIG", "{}")
     config = json.loads(config_raw)
@@ -311,12 +310,15 @@ class Dispatcher():
     # @pyro_expose
     # def __get_attribute__(self, name):
     #     return getattr(self, name)
-    
-
-from dmanage.rstrata import ProxyWrap
 
 def get_dispatch_proxy(uri):
+    if not HAS_PYRO5:
+        raise ImportError(
+            "'Pyro5' is required to use get_dispatch_proxy(). "
+            "Install it with: pip install dmanage[pyro5]"
+        )
+    from dmanage.rstrata import ProxyWrap
     return ProxyWrap(uri)
-    
+
 if __name__ == "__main__":
     pass
